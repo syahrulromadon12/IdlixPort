@@ -1,11 +1,12 @@
 """Public local routes; jobs expose projections, never their private payload."""
 
+from hashlib import sha256
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import Header, Query, Request, Response
 from fastapi import Path as ApiPath
-from fastapi.responses import FileResponse
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict
 
@@ -26,8 +27,10 @@ def install_routes(app):
 
     @app.get("/")
     def home():
-        return FileResponse(
-            STATIC / "index.html",
+        page = (STATIC / "index.html").read_text(encoding="utf-8")
+        script_version = sha256((STATIC / "app.js").read_bytes()).hexdigest()[:16]
+        return HTMLResponse(
+            page.replace('src="/static/app.js"', f'src="/static/app.js?v={script_version}"'),
             headers={
                 "Cache-Control": "no-store",
                 "X-Content-Type-Options": "nosniff",

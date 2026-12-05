@@ -167,6 +167,8 @@ class Service:
         response["title"] = (job["result"] or {}).get("title") or job["payload"].get(
             "title", "Memeriksa tautan"
         )
+        if job["kind"] == "inspect":
+            response["used_browser_session"] = bool(job["payload"].get("session_ref"))
         if job["state"] == "completed" and job["kind"] == "inspect":
             metadata, expires = self.repository.inspection(job_id)
             response.update(metadata=metadata, expires_at=expires, expired=time.time() >= expires)

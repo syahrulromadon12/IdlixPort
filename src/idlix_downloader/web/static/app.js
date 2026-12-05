@@ -148,21 +148,21 @@ function renderInspection(job) {
   if (job.state !== "completed") {
     $("inspection-status").textContent = "Pemeriksaan belum berhasil.";
     $("selection").hidden = true;
-    if (job.error?.code === "VERIFICATION_REQUIRED" &&
-        ["connecting", "error", "expired"].includes(sessionState?.state)) {
-      $("inspection-status").textContent = sessionState.state === "connecting"
-        ? "Menunggu pemeriksaan sesi browser…"
-        : "Sambungkan kembali sesi lewat panel Sesi IDLIX.";
-      if ($("notice").dataset.owner === "inspection") notice();
-      return;
-    }
-    if (job.error) {
-      const showSession = job.error.code === "VERIFICATION_REQUIRED" &&
-        sessionState?.state === "disconnected" && sessionState.profiles.length > 0;
-      const message = showSession
-        ? "Pemeriksaan tanpa akun gagal. Jika sudah login di IDLIX, sambungkan sesi browser untuk memeriksa ulang tautan."
-        : [job.error.message, job.error.action].filter(Boolean).join(" ");
-      notice(message, "inspection", showSession);
+    if (job.error?.code === "VERIFICATION_REQUIRED" && job.used_browser_session === false) {
+      const connecting = sessionState?.state === "connecting";
+      const showSession = sessionState?.state === "disconnected" && sessionState.profiles.length > 0;
+      if (connecting) {
+        $("inspection-status").textContent = "Memeriksa sesi akun untuk mencoba ulang tautan…";
+        if ($("notice").dataset.owner === "inspection") notice();
+      } else {
+        const message = "IDLIX meminta verifikasi sebelum memberikan pilihan kualitas untuk tautan ini. " +
+          (showSession
+            ? "Sambungkan akun IDLIX atau gunakan tautan media yang bisa diakses tanpa akun."
+            : "Untuk melanjutkan tanpa akun, gunakan tautan media yang tersedia untuk tamu.");
+        notice(message, "inspection", showSession);
+      }
+    } else if (job.error) {
+      notice([job.error.message, job.error.action].filter(Boolean).join(" "), "inspection");
     }
     return;
   }
@@ -510,6 +510,7 @@ const sessionMessages = {
 };
 function renderSession(data) {
   const changed = sessionRevision !== null && sessionRevision !== data.revision;
+  const stateChanged = sessionState?.state !== data.state;
   sessionState = data; sessionRevision = data.revision;
   const locked = data.state !== "disconnected";
   document.querySelector(".mode").textContent = data.state === "connected" ? "SESI AKUN TERHUBUNG" : "TANPA AKUN";
@@ -548,6 +549,9 @@ function renderSession(data) {
         })
         .catch((error) => notice(errorMessage(error)));
     } else { refresh(); }
+  } else if (stateChanged && state.inspection?.id === state.current &&
+      state.inspection?.error?.code === "VERIFICATION_REQUIRED") {
+    renderInspection(state.inspection);
   }
 }
 async function sessionRefresh(focused = false) {

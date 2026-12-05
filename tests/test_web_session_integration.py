@@ -110,6 +110,7 @@ def test_guest_download_completes_at_720_without_browser_session(authenticated_c
 def test_guest_account_reinspection_entitlement_and_private_cookie_ipc(authenticated_client):
     client, app, profile, account = authenticated_client
     guest = inspect_source(client)
+    assert guest["used_browser_session"] is False
     assert max(c["quality_class"] for c in guest["metadata"]["choices"]) == 720
     connect(client, app, profile)
     assert (
@@ -117,6 +118,7 @@ def test_guest_account_reinspection_entitlement_and_private_cookie_ipc(authentic
         == 409
     )
     member = inspect_source(client)
+    assert member["used_browser_session"] is True
     assert max(c["quality_class"] for c in member["metadata"]["choices"]) == 1080
     response = client.post("/api/jobs", json={"inspection_id": member["id"], "policy": "max_1080"})
     completed = wait_job(client, response.json()["id"])

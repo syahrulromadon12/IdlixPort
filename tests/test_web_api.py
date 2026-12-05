@@ -1,3 +1,5 @@
+from hashlib import sha256
+
 import pytest
 
 pytest.importorskip("fastapi")
@@ -43,6 +45,16 @@ def test_health_and_origin_host_security(client):
     assert invalid.status_code == 422
     assert "SECRET" not in invalid.text
     assert client.post("/api/test", headers=headers, content=b"a" * 16385).status_code == 413
+
+
+def test_home_references_the_current_script_version(client):
+    script = client.get("/static/app.js")
+    assert script.status_code == 200
+    version = sha256(script.content).hexdigest()[:16]
+    home = client.get("/")
+    assert home.headers["cache-control"] == "no-store"
+    assert f'src="/static/app.js?v={version}"' in home.text
+    assert client.get(f"/static/app.js?v={version}").content == script.content
 
 
 def test_rate_limit_and_worker_health(client):
