@@ -2,7 +2,7 @@
 
 from hashlib import sha256
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Header, Query, Request, Response
 from fastapi import Path as ApiPath
@@ -29,6 +29,11 @@ def install_routes(app):
     def home():
         page = (STATIC / "index.html").read_text(encoding="utf-8")
         script_version = sha256((STATIC / "app.js").read_bytes()).hexdigest()[:16]
+        library_version = sha256((STATIC / "library.js").read_bytes()).hexdigest()[:16]
+        style_version = sha256((STATIC / "app.css").read_bytes()).hexdigest()[:16]
+        page = page.replace(
+            'src="/static/library.js"', f'src="/static/library.js?v={library_version}"'
+        ).replace('href="/static/app.css"', f'href="/static/app.css?v={style_version}"')
         return HTMLResponse(
             page.replace('src="/static/app.js"', f'src="/static/app.js?v={script_version}"'),
             headers={
@@ -95,6 +100,66 @@ def install_routes(app):
                 service.batch_summary(ident) for ident in service.repository.recent_batches()
             ],
         }
+
+    @app.get("/api/library")
+    def library(
+        request: Request,
+        view: Literal["downloads", "history"] = "downloads",
+        offset: int = Query(0, ge=0, le=1000000),
+        limit: int = Query(10, ge=1, le=10),
+        q: str = Query("", max_length=200),
+        status: Literal[
+            "",
+            "active",
+            "attention",
+            "queued",
+            "running",
+            "paused",
+            "completed",
+            "failed",
+            "cancelled",
+            "interrupted",
+            "partial",
+        ] = "",
+        snapshot: float | None = Query(None, ge=0, allow_inf_nan=False),
+        job_id: str | None = Query(None, pattern=r"^[a-f0-9]{32}$"),
+    ):
+        service = request.app.state.service
+        groups, total, offset, snapshot = service.repository.library_page(
+            view, offset, limit, q.strip(), status, snapshot, job_id
+        )
+        items = []
+        for group in groups:
+            jobs = [service.snapshot(ident) for ident in group["ids"]]
+            if group["batch_id"]:
+                summary = service.batch_summary(group["batch_id"])
+                if view == "history":
+                    counts = {
+                        state: sum(job["state"] == state for job in jobs)
+                        for state in ("completed", "failed", "partial", "cancelled", "interrupted")
+                    }
+                    summary.update(
+                        counts=counts,
+                        state="completed" if counts["completed"] == len(jobs) else "partial",
+                    )
+                items.append({**summary, "kind": "batch", "jobs": jobs})
+            else:
+                items.append({"kind": "download", "id": jobs[0]["id"], "job": jobs[0]})
+        return {
+            "items": items,
+            "total": total,
+            "offset": offset,
+            "limit": limit,
+            "next_offset": offset + limit if offset + limit < total else None,
+            "snapshot": snapshot,
+            "pending_total": service.repository.library_page("downloads", limit=1)[1],
+        }
+
+    @app.get("/api/jobs/{job_id}/attempts")
+    def attempts(job_id: ID, request: Request):
+        service = request.app.state.service
+        ids = service.repository.attempt_ids(job_id)
+        return {"jobs": [service.snapshot(ident) for ident in ids]}
 
     @app.post("/api/batches", status_code=202)
     def batch_create(body: BatchRequest, request: Request, idempotency_key: Key = None):

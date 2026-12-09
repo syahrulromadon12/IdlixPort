@@ -79,15 +79,15 @@ def flow_client(flow_app):
         yield client, app, folder, root, opened
 
 
-def wait_job(client, job_id):
-    deadline = time.monotonic() + 15
+def wait_job(client, job_id, timeout=15):
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         response = client.get(f"/api/jobs/{job_id}")
         assert response.status_code == 200
         job = response.json()
         if job["state"] in ("completed", "failed", "interrupted", "cancelled"):
             return job
-        time.sleep(0.05)
+        time.sleep(0.25)
     raise AssertionError("Job did not terminate")
 
 

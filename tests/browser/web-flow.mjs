@@ -16,7 +16,7 @@ let chromeErrors = ''; chrome.stderr.on('data', (data) => { chromeErrors = (chro
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function until(check, message, timeout = 20000) {
   const end = Date.now() + timeout;
-  while (Date.now() < end) { try { const result = await check(); if (result) return result; } catch (error) { if (error.message.includes("SyntaxError")) throw error; } await sleep(100); }
+  while (Date.now() < end) { try { const result = await check(); if (result) return result; } catch (error) { if (error.message.includes("SyntaxError")) throw error; } await sleep(500); }
   try { console.error('Browser diagnostic', await evaluate(`JSON.stringify({connection:document.querySelector('#connection')?.textContent,cards:[...document.querySelectorAll('#jobs .job')].map(e=>({id:e.dataset.jobId,state:e.className}))})`)); } catch {}
   throw new Error(message);
 }
@@ -37,7 +37,7 @@ async function evaluate(expression) {
   return value.result.value;
 }
 async function click(selector) {
-  const point = await evaluate(`(() => {const e=document.querySelector(${JSON.stringify(selector)});if(!e)throw Error('missing element');e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
+  const point = await evaluate(`(() => {const e=document.querySelector(${JSON.stringify(selector)});if(!e)throw Error('missing element: '+${JSON.stringify(selector)});for(let p=e.parentElement;p;p=p.parentElement)if(p.tagName==='DETAILS'&&e!==p.querySelector(':scope > summary'))p.open=true;e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();if(!r.width||!r.height)throw Error('hidden element: '+${JSON.stringify(selector)});return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
   await command('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...point });
   await command('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...point });
 }
@@ -60,7 +60,7 @@ try {
   await command('Emulation.setTimezoneOverride', { timezoneId: 'Asia/Jakarta' });
   await command('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloadDir });
   await command('Page.navigate', { url: base });
-  await until(() => evaluate(`document.querySelector('#inspect-button')?.disabled === false`), 'UI did not connect');
+  await until(() => evaluate(`document.querySelector('#connection')?.classList.contains('online')`), 'UI did not connect');
   assert.equal(await evaluate(`document.documentElement.scrollWidth <= innerWidth`), true);
   assert.equal(await evaluate(`document.querySelector('#subtitle').disabled`), true);
   await evaluate(`document.querySelector('#source-url').focus()`);
@@ -75,7 +75,10 @@ try {
   await click('#download-button');
   await until(() => evaluate(`!!document.querySelector('.job.running progress')`), 'Progress not rendered');
   await command('Page.reload', { ignoreCache: true });
-  await until(() => evaluate(`!!document.querySelector('.job.completed .job-actions')`), 'Download did not survive reload');
+  await until(() => evaluate(`state.ready`), 'Reload did not connect');
+  await until(async () => (await (await fetch(`${base}/api/history`)).json()).jobs.some(job=>job.state==='completed'), 'Download did not survive reload');
+  await click('[data-view="history"]');
+  await until(() => evaluate(`!!document.querySelector('#history-jobs .job.completed .job-actions')`), 'Completed row missing');
   assert.equal(await evaluate(`Object.values(localStorage).some(value=>value.includes('SOURCE_SECRET') || value.includes('http://'))`), false);
   const jobId = await evaluate(`document.querySelector('.job.completed').dataset.jobId`);
   const job = await (await fetch(`${base}/api/jobs/${jobId}`)).json();
@@ -109,37 +112,46 @@ try {
     for(let i=0;i<12;i++) ids.push((await api('/api/jobs',{method:'POST',body:{inspection_id:state.inspection.id,policy:'max_1080'}})).id);
     await refresh();return ids;
   })()`);
+  await click('[data-view="downloads"]');
   const cancelledId = queuedIds.at(-1);
   await until(() => evaluate(`!!document.querySelector('#jobs [data-job-id="${cancelledId}"] .cancel-job')`), 'Cancel control missing');
   await click(`#jobs [data-job-id="${cancelledId}"] .cancel-job`);
-  await until(() => evaluate(`!!document.querySelector('#jobs [data-job-id="${cancelledId}"].cancelled .retry-job')`), 'Queued cancellation did not finish');
+  await until(async () => (await (await fetch(`${base}/api/jobs/${cancelledId}`)).json()).state==='cancelled', 'Queued cancellation did not finish');
   await evaluate(`(async () => {for(const id of ${JSON.stringify(queuedIds.slice(0,-1))}) await api('/api/jobs/'+id+'/cancel',{method:'POST'});})()`);
-  await click(`#jobs [data-job-id="${cancelledId}"] .retry-job`);
+  await click('[data-view="history"]');
+  await until(() => evaluate(`!!document.querySelector('#history-jobs [data-job-id="${cancelledId}"] .retry-job')`), 'Cancelled history row missing');
+  await click(`#history-jobs [data-job-id="${cancelledId}"] .retry-job`);
   const retriedId = await until(async () => {
     const history = await (await fetch(`${base}/api/history?limit=50`)).json();
     return history.jobs.find(entry=>entry.retry_of===cancelledId)?.id;
   }, 'Retry attempt missing');
-  await until(() => evaluate(`!!document.querySelector('#jobs [data-job-id="${retriedId}"].completed')`), 'Retried job did not complete');
-  await click('#history > summary');
+  await until(async () => (await (await fetch(`${base}/api/jobs/${retriedId}`)).json()).state==='completed', 'Retried job did not complete');
+  await click('[data-view="history"]');
   await until(() => evaluate(`document.querySelector('#history-jobs').children.length === 10 && !document.querySelector('#history-next').disabled`), 'History first page missing');
   await click('#history-next');
   await until(() => evaluate(`document.querySelector('#history-status').textContent.startsWith('11')`), 'History next page missing');
   await click('#history-prev');
   await until(() => evaluate(`document.querySelector('#history-status').textContent.startsWith('1–10')`), 'History previous page missing');
-  await click('#history > summary');
+  await click('#history-next');
+  await until(() => evaluate(`!!document.querySelector('#history-jobs .job-row[data-job-id="${jobId}"]')`), 'Original result missing from second page');
   let approveDelete = false;
   handlers.set('Page.javascriptDialogOpening', async () => {
     await command('Page.handleJavaScriptDialog', {accept:approveDelete});
   });
-  await click(`#jobs [data-job-id="${jobId}"] .delete-results`);
+  await click(`#history-jobs [data-job-id="${jobId}"] .delete-results`);
   await sleep(200);
   assert.equal((await (await fetch(`${base}/api/jobs/${jobId}`)).json()).files[0].available, true);
   approveDelete = true;
-  await click(`#jobs [data-job-id="${jobId}"] .delete-results`);
+  await click(`#history-jobs [data-job-id="${jobId}"] .delete-results`);
   await until(async () => (await (await fetch(`${base}/api/jobs/${jobId}`)).json()).storage.files_deleted, 'Confirmed result deletion failed');
   assert.equal((await (await fetch(`${base}/api/jobs/${retriedId}`)).json()).files[0].available, true);
   await command('Page.reload', {ignoreCache:true});
-  await until(() => evaluate(`!!document.querySelector('#jobs [data-job-id="${retriedId}"].completed')`), 'Retry history did not survive reload');
+  await until(() => evaluate(`state.ready`), 'Reload connection missing');
+  await click('[data-view="history"]');
+  await until(() => evaluate(`!!document.querySelector('#history-jobs .job-row[data-job-id="${retriedId}"].completed')`), 'Retry history did not survive reload');
+  await click(`#history-jobs [data-job-id="${retriedId}"] .attempts-button`);
+  await until(() => evaluate(`!!document.querySelector('#history-jobs .attempt-list [data-job-id="${cancelledId}"]')`), 'Previous attempt missing from detail');
+  await click('[data-view="add"]');
   let offline = true, modify = false;
   handlers.set('Fetch.requestPaused', async (event) => {
     try {

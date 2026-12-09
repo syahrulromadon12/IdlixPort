@@ -112,7 +112,8 @@ class Repository:
                 if row is None or row[0] <= time.time():
                     raise AppError("INSPECTION_EXPIRED")
             count = db.execute(
-                "SELECT count(*) FROM jobs WHERE state IN ('queued','running','cancelling','pausing')"
+                "SELECT count(*) FROM jobs WHERE state IN "
+                "('queued','running','cancelling','pausing')"
             ).fetchone()[0]
             if count >= self.limit:
                 raise AppError("QUEUE_FULL")
@@ -140,7 +141,8 @@ class Repository:
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             if db.execute(
-                "SELECT 1 FROM jobs WHERE kind=? AND state IN ('running','cancelling','pausing')", (kind,)
+                "SELECT 1 FROM jobs WHERE kind=? AND state IN ('running','cancelling','pausing')",
+                (kind,),
             ).fetchone():
                 return None
             row = db.execute(
@@ -218,7 +220,8 @@ class Repository:
                 raise KeyError(job_id)
             db.execute(
                 (
-                    "UPDATE jobs SET cancel_requested=1,state=CASE WHEN state IN ('queued','paused') THEN "
+                    "UPDATE jobs SET cancel_requested=1,"
+                    "state=CASE WHEN state IN ('queued','paused') THEN "
                     "'cancelled' ELSE 'cancelling' END,updated=? WHERE id=? AND state IN "
                     "('queued','running','paused')"
                 ),
@@ -241,9 +244,13 @@ class Repository:
             row = db.execute("SELECT state,payload FROM jobs WHERE id=?", (job_id,)).fetchone()
             if not row or row["state"] != "paused":
                 raise AppError("CONFLICT")
-            if db.execute(
-                "SELECT count(*) FROM jobs WHERE state IN ('queued','running','cancelling','pausing')"
-            ).fetchone()[0] >= self.limit:
+            if (
+                db.execute(
+                    "SELECT count(*) FROM jobs WHERE state IN "
+                    "('queued','running','cancelling','pausing')"
+                ).fetchone()[0]
+                >= self.limit
+            ):
                 raise AppError("QUEUE_FULL")
             payload = {**json.loads(row["payload"]), **session, "resume_paused": True}
             db.execute(
@@ -255,7 +262,8 @@ class Repository:
     def recover(self):
         with self.connection() as db:
             db.execute(
-                "UPDATE jobs SET state=CASE WHEN state='pausing' THEN 'paused' ELSE 'interrupted' END,updated=? "
+                "UPDATE jobs SET state=CASE WHEN state='pausing' THEN 'paused' "
+                "ELSE 'interrupted' END,updated=? "
                 "WHERE state IN ('running','cancelling','pausing')",
                 (time.time(),),
             )
@@ -338,7 +346,8 @@ class Repository:
                 raise AppError("RETRY_LIMIT")
             if (
                 db.execute(
-                    "SELECT COUNT(*) FROM jobs WHERE state IN ('queued','running','cancelling','pausing')"
+                    "SELECT COUNT(*) FROM jobs WHERE state IN "
+                    "('queued','running','cancelling','pausing')"
                 ).fetchone()[0]
                 >= self.limit
             ):
@@ -381,8 +390,95 @@ class Repository:
             return [
                 row[0]
                 for row in db.execute(
-                    "SELECT id FROM jobs WHERE state IN ('queued','running','cancelling','pausing') "
+                    "SELECT id FROM jobs WHERE state IN "
+                    "('queued','running','cancelling','pausing') "
                     "ORDER BY created,id"
+                )
+            ]
+
+    def library_page(
+        self, view, offset=0, limit=10, query="", status="", snapshot=None, job_id=None
+    ):
+        snapshot = (
+            (time.time() if snapshot is None else min(snapshot, time.time()))
+            if view == "history"
+            else None
+        )
+        conditions, values = ["rank=1"], []
+        if view == "downloads":
+            conditions.append("ranked.state NOT IN ('completed','cancelled')")
+        else:
+            conditions.append(
+                "ranked.state IN ('completed','failed','cancelled','interrupted','partial')"
+            )
+            conditions.append("ranked.updated<=?")
+            values.append(snapshot)
+        if query:
+            conditions.append("instr(lower(title),lower(?))>0")
+            values.append(query)
+        if job_id:
+            conditions.append("ranked.id=?")
+            values.append(job_id)
+        if status == "attention":
+            conditions.append("ranked.state IN ('failed','partial','interrupted')")
+        elif status == "active":
+            conditions.append("ranked.state IN ('queued','running','cancelling','pausing')")
+        elif status:
+            conditions.append("ranked.state=?")
+            values.append(status)
+        # Rank attempts before filtering: an older failure must not replace a newer success.
+        cutoff = "AND j.created<=?" if snapshot is not None else ""
+        prefix = [snapshot] if snapshot is not None else []
+        cte = (
+            "WITH ranked AS (SELECT j.id,j.state,j.updated,j.created,"
+            "COALESCE(json_extract(j.result,'$.title'),json_extract(j.payload,'$.title'),'Film') "
+            "AS title,json_extract(j.payload,'$.batch_id') AS batch_id,"
+            "COALESCE(a.root_id,j.id) AS root_id,"
+            "ROW_NUMBER() OVER (PARTITION BY COALESCE(a.root_id,j.id) "
+            "ORDER BY COALESCE(a.number,1) DESC,j.created DESC,j.id DESC) AS rank "
+            "FROM jobs j LEFT JOIN attempts a ON a.job_id=j.id WHERE j.kind='download' "
+            + cutoff
+            + "), matches AS (SELECT ranked.*,COALESCE('batch:'||batch_id,root_id) AS group_id,"
+            "COALESCE(b.created,original.created,ranked.created) AS ordering "
+            "FROM ranked LEFT JOIN batches b ON b.id=ranked.batch_id "
+            "LEFT JOIN jobs original ON original.id=ranked.root_id WHERE "
+            + " AND ".join(conditions)
+            + "), grouped AS (SELECT group_id,MAX(batch_id) AS batch_id,MIN(ordering) AS ordering "
+            "FROM matches GROUP BY group_id) "
+        )
+        with self.connection() as db:
+            db.execute("BEGIN")
+            parameters = prefix + values
+            total = db.execute(cte + "SELECT COUNT(*) FROM grouped", parameters).fetchone()[0]
+            offset = min(offset, ((max(total, 1) - 1) // limit) * limit)
+            groups = db.execute(
+                cte + "SELECT * FROM grouped ORDER BY ordering DESC,group_id DESC LIMIT ? OFFSET ?",
+                parameters + [limit, offset],
+            ).fetchall()
+            items = []
+            for group in groups:
+                ids = [
+                    row[0]
+                    for row in db.execute(
+                        cte + "SELECT id FROM matches WHERE group_id=? ORDER BY created,id",
+                        parameters + [group["group_id"]],
+                    )
+                ]
+                items.append({"id": group["group_id"], "batch_id": group["batch_id"], "ids": ids})
+        return items, total, offset, snapshot
+
+    def attempt_ids(self, job_id):
+        job = self.get(job_id)
+        if job["kind"] != "download":
+            raise KeyError(job_id)
+        with self.connection() as db:
+            root = db.execute("SELECT root_id FROM attempts WHERE job_id=?", (job_id,)).fetchone()
+            if root is None:
+                return [job_id]
+            return [
+                row[0]
+                for row in db.execute(
+                    "SELECT job_id FROM attempts WHERE root_id=? ORDER BY number DESC", (root[0],)
                 )
             ]
 
@@ -469,7 +565,8 @@ class Repository:
                         raise AppError("CONFLICT")
                     return old["batch_id"]
             count = db.execute(
-                "SELECT COUNT(*) FROM jobs WHERE state IN ('queued','running','cancelling','pausing')"
+                "SELECT COUNT(*) FROM jobs WHERE state IN "
+                "('queued','running','cancelling','pausing')"
             ).fetchone()[0]
             if count + len(payloads) > self.limit:
                 raise AppError("QUEUE_FULL")
@@ -517,7 +614,8 @@ class Repository:
             if not db.execute("SELECT 1 FROM batches WHERE id=?", (batch_id,)).fetchone():
                 raise KeyError(batch_id)
             db.execute(
-                "UPDATE jobs SET cancel_requested=1,state=CASE WHEN state IN ('queued','paused') THEN "
+                "UPDATE jobs SET cancel_requested=1,"
+                "state=CASE WHEN state IN ('queued','paused') THEN "
                 "'cancelled' ELSE 'cancelling' END,updated=? "
                 "WHERE id IN (SELECT current_job_id FROM batch_items WHERE batch_id=?) "
                 "AND state IN ('queued','running','paused')",

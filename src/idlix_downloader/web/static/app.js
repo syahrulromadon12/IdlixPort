@@ -8,13 +8,14 @@ const saved = safeStore.get("idlixport.inspection");
 const state = {
   csrf: "", ready: false, bootstrap: false, current: /^[a-f0-9]{32}$/.test(saved || "") ? saved : null,
   inspection: null, signature: "", submitting: false, inspecting: false, timer: null,
-  polling: false, failures: 0, downloadActive: false, lastRequest: "", requestKey: "",
-  historyOffset: 0, historyLoading: false, historyNext: null,
-  folder: safeStore.get("idlixport.folder") || "default", cards: new Map(),
+  polling: false, failures: 0, lastRequest: "", requestKey: "",
+  draftChanged: false, preparedUrls: null,
+  focusInspection: false,
+  folder: safeStore.get("idlixport.folder") || "default",
 };
 const active = (job) => ["queued", "running", "cancelling", "pausing"].includes(job.state);
 const phases = { extracting: "Memeriksa sumber", waiting_source: "Menunggu sumber", downloading: "Mengunduh", merging: "Menggabungkan video dan audio", validating: "Memeriksa hasil", subtitles: "Menyiapkan subtitle" };
-const statuses = { paused: "Dijeda", pausing: "Menjeda…", partial: "Hasil parsial", queued: "Antre", completed: "Selesai", failed: "Gagal", cancelled: "Dibatalkan", interrupted: "Terhenti", cancelling: "Menghentikan" };
+const statuses = { paused: "Dijeda", pausing: "Menjeda…", partial: "Belum lengkap", queued: "Antre", completed: "Selesai", failed: "Gagal", cancelled: "Dibatalkan", interrupted: "Terhenti", cancelling: "Menghentikan" };
 function bytes(number) {
   if (!Number.isFinite(number)) return "Ukuran belum diketahui";
   const units = ["B", "KB", "MB", "GB", "TB"];
@@ -67,15 +68,71 @@ function errorMessage(error) {
   return [error.message, error.action].filter(Boolean).join(" ");
 }
 function step(number) {
+  $("inspect-button").classList.toggle("primary", number === 1);
+  $("inspect-button").classList.toggle("secondary", number !== 1);
   ["link", "quality", "download"].forEach((name, index) => {
     const element = $(`step-${name}`);
     element.classList.toggle("current", index === number - 1);
     if (index === number - 1) element.setAttribute("aria-current", "step"); else element.removeAttribute("aria-current");
   });
 }
+function sourceUrls() {
+  return [...new Set($("source-url").value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean))];
+}
+let sourceListSignature = "";
+function updateSourceList() {
+  const urls = sourceUrls();
+  const signature = JSON.stringify(urls);
+  if (signature !== sourceListSignature) {
+    sourceListSignature = signature;
+    const rows = urls.map((url, index) => {
+      const row = element("li", "source-item");
+      row.append(element("span", "source-address", url));
+      const remove = element("button", "button secondary", "Hapus");
+      remove.type = "button";
+      remove.setAttribute("aria-label", `Hapus tautan ${index + 1}`);
+      remove.addEventListener("click", () => {
+        $("source-url").value = urls.filter((_, position) => position !== index).join("\n");
+        sourceChanged();
+        $("source-url").focus();
+      });
+      row.append(remove);
+      return row;
+    });
+    $("source-list").replaceChildren(...rows);
+  }
+  $("source-list").querySelectorAll("button").forEach((button) => {
+    button.disabled = state.inspecting || state.submitting;
+  });
+  $("source-list").hidden = !urls.length;
+  const count = urls.length ? `${urls.length} tautan${urls.length > 20 ? " · maksimal 20" : ""}` : state.current ? "Pemeriksaan terakhir dipulihkan" : "Belum ada tautan";
+  if ($("source-count").textContent !== count) $("source-count").textContent = count;
+  $("inspect-button").textContent = state.inspecting ? "Memeriksa…" : urls.length > 1 ? "Lanjutkan" : "Periksa tautan";
+  $("inspect-button").disabled = !state.ready || state.inspecting || state.submitting || !urls.length || urls.length > 20;
+  $("source-url").disabled = state.inspecting || state.submitting;
+}
+function sourceChanged() {
+  state.draftChanged = true;
+  state.preparedUrls = null;
+  state.current = null;
+  state.inspection = null;
+  state.signature = "";
+  state.focusInspection = false;
+  safeStore.set("idlixport.inspection", "");
+  $("selection").hidden = true;
+  $("series-selection").hidden = true;
+  $("batch-panel").hidden = true;
+  $("inspection-status").textContent = "";
+  $("batch-status").textContent = "";
+  $("source-url").setCustomValidity("");
+  notice();
+  step(1);
+  updateSourceList();
+}
+$("source-url").addEventListener("input", sourceChanged);
 function currentChoice() {
   const input = document.querySelector('input[name="quality"]:checked');
-  return state.inspection?.metadata?.choices.find((choice) => choice.choice_id === input?.value);
+  return state.inspection?.metadata?.choices?.find((choice) => choice.choice_id === input?.value);
 }
 function updateSelection() {
   const choice = currentChoice();
@@ -90,6 +147,7 @@ function updateSelection() {
 let renderedSeries = null;
 function renderSeries(job) {
   const metadata = job.metadata;
+  step(2);
   $("series-selection").hidden = false;
   $("selection").hidden = true;
   if (renderedSeries === job.id) return;
@@ -102,10 +160,16 @@ function renderSeries(job) {
     const input = document.createElement("input");
     input.type = "checkbox";
     input.value = `${metadata.series_url}/season/${season}/episode/${episode}`;
-    label.append(input, document.createTextNode(` Season ${season}, episode ${episode}`));
+    label.append(input, document.createTextNode(` Musim ${season}, episode ${episode}`));
     field.append(label);
   }
   updateEpisodeActions();
+  if (state.focusInspection) {
+    state.focusInspection = false;
+    $("series-title").tabIndex = -1;
+    $("series-title").focus({ preventScroll: true });
+    $("series-selection").scrollIntoView({ block: "nearest" });
+  }
 }
 
 function selectedEpisodes() {
@@ -115,29 +179,26 @@ function selectedEpisodes() {
 function updateEpisodeActions() {
   const count = selectedEpisodes().length;
   const available = $("series-episodes").querySelectorAll("input").length;
-  $("inspect-episode").disabled = count !== 1;
-  $("batch-episodes").disabled = count < 2 || count > 20;
-  $("series-status").textContent = available ? `${count} dipilih · maksimal 20 untuk batch` : "Belum ada episode yang tersedia.";
+  $("inspect-episode").disabled = count < 1 || count > 20;
+  $("inspect-episode").textContent = count ? `Lanjutkan dengan ${count} episode` : "Pilih episode";
+  $("series-status").textContent = available ? `${count} dipilih · maksimal 20 episode` : "Belum ada episode yang tersedia.";
 }
 
 $("series-episodes").addEventListener("change", updateEpisodeActions);
 $("inspect-episode").addEventListener("click", () => {
-  $("source-url").value = selectedEpisodes()[0];
+  $("source-url").value = selectedEpisodes().join("\n");
+  sourceChanged();
   $("inspect-form").requestSubmit();
-});
-$("batch-episodes").addEventListener("click", () => {
-  $("batch-urls").value = selectedEpisodes().join("\n");
-  $("batch-panel").open = true;
-  $("batch-urls").focus();
 });
 
 function renderInspection(job) {
+  if (state.draftChanged || state.preparedUrls) return;
   $("series-selection").hidden = true;
   state.inspection = job;
   state.inspecting = active(job);
   $("cancel-inspection").hidden = !active(job);
   $("cancel-inspection").disabled = job.state === "cancelling";
-  $("inspect-button").disabled = !state.ready || state.inspecting;
+  updateSourceList();
   if (active(job)) {
     if ($("notice").dataset.owner === "inspection") notice();
     $("inspection-status").textContent = job.state === "queued" ? "Menunggu giliran pemeriksaan…" : `${phases[job.phase] || "Memeriksa sumber"}…`;
@@ -200,12 +261,17 @@ function renderInspection(job) {
     if (indonesia) $("subtitle-language").value=indonesia.code;
     $("subtitle").disabled=!languages.length;
     $("subtitle-language").disabled=!languages.length || !indonesia;
-    $("subtitle-hint").textContent=!languages.length ? "Sumber tidak menyediakan subtitle yang didukung." : indonesia ? "Indonesia tersedia; default digabung dalam MKV tanpa encode ulang video." : "Indonesia tidak tersedia. Pilih bahasa lain secara eksplisit atau lanjutkan tanpa subtitle.";
+    $("subtitle-hint").textContent=!languages.length ? "Sumber tidak menyediakan subtitle." : indonesia ? "Indonesia disertakan dalam video dan dapat dimatikan saat menonton." : "Indonesia tidak tersedia. Pilih bahasa lain atau unduh tanpa subtitle.";
     $("no-formats").hidden = available.length > 0;
     $("policy").value = "choice";
     $("policy").disabled = !available.length;
     $("refresh-button").hidden = false;
     step(2);
+    if (state.focusInspection) {
+      state.focusInspection = false;
+      $("film-title").focus({ preventScroll: true });
+      $("selection").scrollIntoView({ block: "nearest" });
+    }
   } else { $("selection").hidden = false; }
   updateSelection();
 }
@@ -274,7 +340,15 @@ function jobCard(job) {
       inspect.disabled=true;
       try {
         const result=await api(`/api/inspections/${job.inspection_id}/refresh`, {method:"POST",key:crypto.randomUUID()});
-        state.current=result.id;state.signature="";safeStore.set("idlixport.inspection",result.id);await refresh();
+        state.current = result.id;
+        state.signature = "";
+        state.draftChanged = false;
+        state.preparedUrls = null;
+        state.focusInspection = true;
+        $("batch-panel").hidden = true;
+        safeStore.set("idlixport.inspection", result.id);
+        setView("add");
+        await refresh();
       } catch(error) {notice(errorMessage(error));}
       finally {inspect.disabled=false;}
     }); controls.append(inspect);
@@ -302,11 +376,11 @@ function jobCard(job) {
   const policy = job.requested_quality?.policy;
   const requestedLabel = requested ? `${requested.quality_class}p` : policy === "best" ? "Terbaik saat mulai" : "Maksimum 1080p";
   const effective = job.effective_quality;
-  details.append(element("p", "field-hint", `Attempt ${job.attempt || 1} dari 3 · Pilihan: ${requestedLabel}`));
+  details.append(element("p", "field-hint", `Percobaan ${job.attempt || 1} dari 3 · Pilihan: ${requestedLabel}`));
   if (effective) details.append(element("p", "field-hint", `Hasil: ${effective.quality_class}p · ${effective.width || "?"} × ${effective.height}`));
-  if (job.storage?.bytes > 0 && job.state !== "completed") details.append(element("p", "field-hint", `${bytes(job.storage.bytes)} file parsial tersimpan. Resume bergantung pada dukungan sumber.`));
+  if (job.storage?.bytes > 0 && job.state !== "completed") details.append(element("p", "field-hint", `${bytes(job.storage.bytes)} sudah tersimpan. Melanjutkan unduhan bergantung pada dukungan sumber.`));
   if (job.storage?.files_deleted) details.append(element("p", "field-hint", "Hasil pekerjaan ini sudah dihapus."));
-  if (job.resumed) details.append(element("p", "field-hint", "Transfer dilanjutkan dari parsial yang terverifikasi."));
+  if (job.resumed) details.append(element("p", "field-hint", "Unduhan dilanjutkan dari bagian yang sudah tersimpan."));
   card.append(details);
   if (job.error) {
     card.append(element("p", "job-error", job.error.message), element("p", "field-hint", job.error.action));
@@ -325,7 +399,8 @@ function jobCard(job) {
         const link=element("a","copy-link","Subtitle · "+subtitle.name);link.href=`/api/artifacts/${subtitle.id}/file`;link.download="";card.append(link);
       }
       const sub=job.subtitle_status;
-      if (sub) card.append(element("p","field-hint",sub.failed ? "Video tersedia; subtitle belum selesai." : sub.mode==="embed" ? `Subtitle ${sub.language} tergabung sebagai track MKV.` : sub.mode==="separate" ? `Subtitle ${sub.language} disimpan terpisah.` : "Tanpa subtitle."));
+      const language = sub?.language === "id" ? "Indonesia" : sub?.language === "en" ? "Inggris" : sub?.language;
+      if (sub) card.append(element("p","field-hint",sub.failed ? "Video tersedia; subtitle belum selesai." : sub.mode==="embed" ? `Subtitle ${language} disertakan dalam video.` : sub.mode==="separate" ? `Subtitle ${language} disimpan terpisah.` : "Tanpa subtitle."));
       const copy = element("a", "copy-link client-download", "Simpan ke Downloads"); copy.href = `/api/artifacts/${file.id}/file`; copy.download = ""; card.append(copy);
     } else { card.append(element("p", "field-hint", "File sudah dipindahkan atau tidak tersedia.")); }
   }
@@ -333,38 +408,21 @@ function jobCard(job) {
 }
 const clientDownloads = new Set();
 
-function sendCompletedDownloads(jobs) {
-  for (const job of jobs) {
-    if (!clientDownloads.has(job.id) || active(job)) continue;
+async function sendCompletedDownloads(jobs) {
+  for (const id of [...clientDownloads]) {
+    const job = jobs.find((item) => item.id === id) || await api(`/api/jobs/${id}`);
+    if (active(job) || job.state === "paused") continue;
     clientDownloads.delete(job.id);
     if (job.state !== "completed") continue;
-    const link = state.cards.get(job.id)?.node.querySelector(".client-download");
-    link?.click();
+    const file = job.files?.find((entry) => entry.available && !entry.name.endsWith(".srt"));
+    if (!file) continue;
+    const link = document.createElement("a"); link.href = `/api/artifacts/${file.id}/file`; link.download = "";
+    document.body.append(link); link.click(); link.remove();
   }
-}
-
-function renderJobs(jobs) {
-  const downloads = jobs.filter((job) => job.kind === "download");
-  state.downloadActive = downloads.some(active);
-  $("queue-count").textContent = downloads.length;
-  $("empty-jobs").hidden = downloads.length > 0;
-  const present = new Set(downloads.map((job) => job.id));
-  for (const [id, stored] of state.cards) {
-    if (!present.has(id)) { stored.node.remove(); state.cards.delete(id); }
-  }
-  for (const job of [...downloads].reverse()) {
-    const signature = JSON.stringify(job);
-    const stored = state.cards.get(job.id);
-    if (stored?.signature === signature) continue;
-    const node = jobCard(job);
-    if (stored) stored.node.replaceWith(node); else $("jobs").prepend(node);
-    state.cards.set(job.id, { signature, node });
-  }
-  updateSelection();
 }
 function schedule(busy = false) {
   clearTimeout(state.timer);
-  const delay = document.hidden ? 15000 : state.failures ? Math.min(30000, 5000 * state.failures) : busy ? 1000 : 5000;
+  const delay = document.hidden ? 15000 : state.failures ? Math.min(30000, 5000 * state.failures) : busy ? 2000 : 5000;
   state.timer = setTimeout(refresh, delay);
 }
 async function refresh() {
@@ -376,9 +434,10 @@ async function refresh() {
   try {
     const data = await api("/api/jobs");
     connection(true); state.failures = 0;
-    renderJobs(data.jobs);
-    sendCompletedDownloads(data.jobs);
-    renderBatches(data.batches || []);
+    observeCompletions(data.jobs);
+    await sendCompletedDownloads(data.jobs);
+    await loadLibrary("downloads", true);
+    updateSelection();
     busy = data.jobs.some(active);
     if (state.current !== current) { busy = true; return; }
     let inspection = data.jobs.find((job) =>
@@ -393,7 +452,7 @@ async function refresh() {
         safeStore.set("idlixport.inspection", "");
       }
     }
-    if (inspection && state.current === current) {
+    if (inspection && state.current === current && !state.draftChanged && !state.preparedUrls) {
       state.current = inspection.id;
       safeStore.set("idlixport.inspection", inspection.id);
       renderInspection(inspection);
@@ -417,33 +476,65 @@ async function bootstrap() {
     $("batch-folder").replaceChildren(...[...$("folder").options].map((option)=>option.cloneNode(true)));
     $("batch-folder").value=$("folder").value;
     $("batch-submit").disabled = false;
-    state.ready = true; state.failures = 0; connection(true); $("inspect-button").disabled = false;
+    state.ready = true; state.failures = 0; connection(true); updateSourceList();
     await refresh();
   } catch (error) { connection(false); state.failures++; notice(errorMessage(error)); schedule(); }
   finally { state.bootstrap = false; }
 }
 $("inspect-form").addEventListener("submit", async (event) => {
-  event.preventDefault(); notice(); $("inspect-button").disabled = true;
+  event.preventDefault();
+  if (!state.ready || state.inspecting || state.submitting) return;
+  const urls = sourceUrls();
+  const invalid = urls.findIndex((url) => {
+    try { return !["http:", "https:"].includes(new URL(url).protocol) || url.length > 8192; }
+    catch { return true; }
+  });
+  if (!urls.length || urls.length > 20 || invalid !== -1) {
+    $("source-url").setCustomValidity(invalid !== -1 ? `Periksa tautan ${invalid + 1}. Gunakan alamat http:// atau https:// yang lengkap.` : "Masukkan 1 sampai 20 tautan.");
+    $("source-url").reportValidity();
+    return;
+  }
+  notice();
+  if (urls.length > 1) {
+    state.preparedUrls = urls;
+    $("selection").hidden = true;
+    $("series-selection").hidden = true;
+    $("batch-panel").hidden = false;
+    $("batch-title").textContent = `Pengaturan ${urls.length} film`;
+    $("batch-submit").textContent = `Unduh ${urls.length} film`;
+    $("batch-submit").disabled = false;
+    $("batch-status").textContent = "";
+    step(2);
+    $("batch-title").focus({ preventScroll: true });
+    $("batch-panel").scrollIntoView({ block: "nearest" });
+    return;
+  }
+  state.draftChanged = true;
+  state.preparedUrls = null;
+  $("batch-panel").hidden = true;
+  state.focusInspection = true;
   state.inspecting = true; state.signature = ""; $("selection").hidden = true;
+  updateSourceList();
   try {
-    const result = await api("/api/inspections", { method: "POST", body: { url: $("source-url").value.trim() }, key: crypto.randomUUID() });
+    const result = await api("/api/inspections", { method: "POST", body: { url: urls[0] }, key: crypto.randomUUID() });
+    state.draftChanged = false;
     state.current = result.id; safeStore.set("idlixport.inspection", result.id);
     $("inspection-status").textContent = "Menunggu giliran pemeriksaan…"; step(1);
     await refresh();
-  } catch (error) { state.inspecting = false; $("inspect-button").disabled = false; notice(errorMessage(error)); }
+  } catch (error) { state.inspecting = false; updateSourceList(); notice(errorMessage(error)); }
 });
 $("refresh-button").addEventListener("click", async () => {
   if (!state.current) return;
   notice(); $("refresh-button").disabled = true;
   try {
     const result = await api(`/api/inspections/${state.current}/refresh`, { method: "POST", key: crypto.randomUUID() });
-    state.current = result.id; state.signature = ""; safeStore.set("idlixport.inspection", result.id); await refresh();
+    state.current = result.id; state.signature = ""; state.focusInspection = true; safeStore.set("idlixport.inspection", result.id); await refresh();
   } catch (error) { notice(errorMessage(error)); }
   finally { $("refresh-button").disabled = false; }
 });
 $("download-button").addEventListener("click", async () => {
   if (state.submitting || !state.inspection) return;
-  state.submitting = true; notice(); updateSelection();
+  state.submitting = true; notice(); updateSelection(); updateSourceList();
   const payload = { inspection_id: state.inspection.id, folder_id: $("folder").value, policy: $("policy").value };
   payload.subtitle_mode=$("subtitle").value;
   if (payload.subtitle_mode!=="off") payload.subtitle_language=$("subtitle-language").value;
@@ -454,8 +545,9 @@ $("download-button").addEventListener("click", async () => {
     const result = await api("/api/jobs", { method: "POST", body: payload, key: state.requestKey });
     clientDownloads.add(result.id);
     step(3); await refresh();
+    setView("downloads");
   } catch (error) { notice(errorMessage(error)); }
-  finally { state.submitting = false; updateSelection(); }
+  finally { state.submitting = false; updateSelection(); updateSourceList(); }
 });
 $("folder").addEventListener("change", () => { state.folder = $("folder").value; safeStore.set("idlixport.folder", state.folder); });
 $("policy").addEventListener("change", updateSelection);
@@ -470,28 +562,12 @@ async function jobAction(button, job, operation) {
       method: operation === "files" ? "DELETE" : "POST",
       key: operation === "retry" ? crypto.randomUUID() : undefined,
     });
+    if (["retry", "resume"].includes(operation)) setView("downloads");
     await refresh();
-    if ($("history").open) await loadHistory();
+    if (libraryState.view === "history") { resetLibrary("history"); await loadLibrary("history"); }
   } catch (error) { notice(errorMessage(error)); }
   finally { button.disabled = false; }
 }
-async function loadHistory() {
-  if (state.historyLoading) return;
-  state.historyLoading = true;
-  try {
-    const data = await api(`/api/history?offset=${state.historyOffset}&limit=10`);
-    state.historyNext = data.next_offset;
-    $("history-jobs").replaceChildren(...data.jobs.map(jobCard));
-    $("history-status").textContent = data.total ? `${data.offset + 1}–${data.offset + data.jobs.length} dari ${data.total} attempt` : "Belum ada riwayat.";
-    $("history-prev").disabled = data.offset === 0;
-    $("history-next").disabled = data.next_offset === null;
-  } catch (error) { $("history-status").textContent = errorMessage(error); }
-  finally { state.historyLoading = false; }
-}
-$("history").addEventListener("toggle", () => { if ($("history").open) loadHistory(); });
-$("history-prev").addEventListener("click", () => { state.historyOffset = Math.max(0, state.historyOffset - 10); loadHistory(); });
-$("history-next").addEventListener("click", () => { if (state.historyNext !== null) { state.historyOffset = state.historyNext; loadHistory(); } });
-$("history-refresh").addEventListener("click", loadHistory);
 $("cancel-inspection").addEventListener("click", async () => {
   const button = $("cancel-inspection"); button.disabled = true;
   try { await api(`/api/jobs/${state.current}/cancel`, {method: "POST"}); await refresh(); }
@@ -513,7 +589,6 @@ function renderSession(data) {
   const stateChanged = sessionState?.state !== data.state;
   sessionState = data; sessionRevision = data.revision;
   const locked = data.state !== "disconnected";
-  document.querySelector(".mode").textContent = data.state === "connected" ? "SESI AKUN TERHUBUNG" : "TANPA AKUN";
   const selected = $("session-profile").value || data.profile_id;
   $("session-profile").replaceChildren(...data.profiles.map((profile) => {
     const option = document.createElement("option"); option.value = profile.id; option.textContent = profile.label; return option;
@@ -580,7 +655,7 @@ async function sessionAction(operation) {
     const options = {method:operation === "disconnect" ? "DELETE" : "POST"};
     if (operation === "connect") {
       const seriesEpisode = !$("series-selection").hidden && $("series-episodes").querySelector("input");
-      const url = (seriesEpisode && (selectedEpisodes()[0] || seriesEpisode.value)) || $("source-url").value.trim() || $("batch-urls").value.split(/\r?\n/).map((line) => line.trim()).find(Boolean);
+      const url = (seriesEpisode && (selectedEpisodes()[0] || seriesEpisode.value)) || sourceUrls()[0];
       if (!url) throw new Error("Tempel tautan film IDLIX terlebih dahulu.");
       options.body = {profile_id:$("session-profile").value,url,consent:$("session-consent").checked};
     }
@@ -616,45 +691,21 @@ $("subtitle").addEventListener("change",()=>{$("subtitle-language").disabled=$("
 $("batch-subtitle").addEventListener("change",()=>{$("batch-language").disabled=["auto","off"].includes($("batch-subtitle").value);});
 let batchKey=null,batchRequest=null;
 $("batch-form").addEventListener("submit",async(event)=>{
-  event.preventDefault();$("batch-submit").disabled=true;notice();
+  event.preventDefault();
+  if (!state.ready || state.submitting || !state.preparedUrls) return;
+  state.submitting=true;$("batch-submit").disabled=true;notice();updateSourceList();
   try {
-    const urls=$("batch-urls").value.split(/\r?\n/).map((line)=>line.trim()).filter(Boolean);
+    const urls=state.preparedUrls;
     if (!urls.length || urls.length>20) throw new Error("Masukkan 1–20 tautan, satu per baris.");
     const body={urls,policy:$("batch-policy").value,folder_id:$("batch-folder").value,subtitle_mode:$("batch-subtitle").value};
     if (["embed","separate"].includes(body.subtitle_mode)) body.subtitle_language=$("batch-language").value;
     const serialized=JSON.stringify(body);
     if (serialized!==batchRequest) {batchKey=crypto.randomUUID();batchRequest=serialized;}
     const result=await api("/api/batches",{method:"POST",body,key:batchKey});
-    $("batch-status").textContent="Batch diterima. Proses tetap berjalan setelah tab ditutup.";
+    $("batch-status").textContent=`${urls.length} film masuk antrean unduhan.`;
+    step(3);
     await refresh();
+    setView("downloads");
   } catch(error) {notice(errorMessage(error));}
-  finally {$("batch-submit").disabled=false;}
+  finally {state.submitting=false;$("batch-submit").disabled=false;updateSourceList();}
 });
-const batchCards=new Map();
-function renderBatches(batches) {
-  for (const batch of batches) {
-    const signature=JSON.stringify(batch);
-    if (batchCards.get(batch.id)?.signature===signature) continue;
-    const stored=batchCards.get(batch.id);
-    const card=element("article","card batch-summary");card.dataset.batchId=batch.id;
-    card.append(element("h3","",`Batch · ${batch.total} film`));
-    const counts=batch.counts;
-    card.append(element("p","field-hint",`${statuses[batch.state] || "Memproses"} · ${counts.completed||0} selesai · ${counts.partial||0} parsial · ${counts.failed||0} gagal · ${counts.cancelled||0} dibatalkan`));
-    const actions=element("div","job-actions");
-    const detail=element("button","button secondary batch-detail","Lihat film");detail.type="button";
-    const content=stored?.content || element("div","batch-children");if (!stored) content.hidden=true;
-    if (!content.hidden) detail.textContent="Muat ulang film";
-    detail.addEventListener("click",async()=>{
-      detail.disabled=true;
-      try {const data=await api(`/api/batches/${batch.id}`);content.replaceChildren(...data.jobs.map(jobCard));content.hidden=false;detail.textContent="Muat ulang film";}
-      catch(error){notice(errorMessage(error));}finally{detail.disabled=false;}
-    });actions.append(detail);
-    if (["queued","running"].includes(batch.state)) {
-      const cancel=element("button","button secondary cancel-batch","Batalkan batch");cancel.type="button";
-      cancel.addEventListener("click",async()=>{await action(cancel,`/api/batches/${batch.id}/cancel`);refresh();});actions.append(cancel);
-    }
-    card.append(actions,content);
-    if (stored) stored.node.replaceWith(card);else $("batch-results").prepend(card);
-    batchCards.set(batch.id,{signature,node:card,content});
-  }
-}

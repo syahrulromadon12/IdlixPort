@@ -11,10 +11,13 @@ idlixport web
 
 Buka `http://127.0.0.1:8765/`. Jika server versi P1 masih berjalan, hentikan dengan Ctrl+C lalu jalankan kembali. Tidak diperlukan build Node atau command per film. Backend harus tetap hidup selama pekerjaan berjalan; tab boleh ditutup.
 
-1. Tempel URL halaman film atau media yang didukung, lalu pilih **Periksa tautan**.
+1. Di **Tambah film**, tempel satu tautan lalu pilih **Periksa tautan**. Untuk beberapa film, tempel satu tautan per baris lalu pilih **Lanjutkan**. Daftar menghapus duplikat dan menyediakan tombol **Hapus** sebelum dikirim.
 2. Pilih kartu kualitas yang tersedia. Default memilih kualitas tertinggi sampai 1080p dengan audio; dimensi frame ditampilkan terpisah. Menu lanjutan menyediakan kebijakan maksimum 1080p atau terbaik.
-3. Pilih folder yang tersedia, lalu **Unduh film**. Pilih subtitle: Indonesia dalam MKV menjadi default jika tersedia; pilihan tanpa subtitle dan file terpisah juga tersedia.
-4. Pantau antrean, fase dan progres. Gunakan **Batalkan** untuk menghentikan pekerjaan aktif dan **Coba lagi** untuk attempt gagal/terhenti. Setelah selesai, pilih **Buka file** atau **Buka folder**. Hasil sudah tersimpan lokal; **Simpan salinan lewat browser** bersifat opsional.
+3. Pilih **Lokasi hasil** dan **Subtitle**, lalu **Unduh film**. Untuk beberapa film, pengaturan berlaku bersama dan tombol menampilkan jumlah film. Indonesia disertakan dalam video berformat MKV jika tersedia; pilihan tanpa subtitle dan file terpisah juga tersedia.
+4. Pantau progres di **Unduhan**. Buka baris untuk menjeda, membatalkan, atau melihat rincian. Pekerjaan dijeda atau perlu tindakan tetap tersedia di daftar ini.
+5. Pilih **Lihat hasil** pada pemberitahuan selesai atau buka **Riwayat**. Cari berdasarkan judul dan filter status. Tiap halaman memuat maksimal 10 baris. Buka baris untuk melihat folder, salinan browser, subtitle, atau percobaan sebelumnya.
+
+Pengaturan **Tampilan** menyediakan Otomatis, Terang, dan Gelap. Pilihan tersimpan di browser.
 
 Jika inspeksi kedaluwarsa setelah sepuluh menit, pilih **Periksa ulang**. Pekerjaan yang sudah diterima tetap diproses meskipun inspeksinya kemudian kedaluwarsa. Format diekstrak ulang saat mulai dan pilihan konkret gagal dengan `QUALITY_CHANGED` jika berubah; tidak turun resolusi diam-diam.
 
@@ -38,9 +41,9 @@ Inspeksi dibatasi 120 detik, 12 varian, sampel media 256 KiB per varian, 2 MiB p
 
 Aplikasi memeriksa ruang kosong minimal 1 GiB ditambah 2,5 kali estimasi ukuran untuk transfer dan merge. Folder readonly atau ruang tidak cukup ditolak; ruang juga diperiksa selama proses. File hasil didaftarkan setelah transfer, merge dan validasi stream selesai. File yang dihapus/dipindahkan di luar aplikasi ditandai tidak tersedia. File parsial tidak menjadi artifact. **Hapus hasil** membersihkan output attempt terminal setelah konfirmasi; ditolak selama hasil sedang dikirim atau dipakai retry aktif. Riwayat tetap disimpan. Retry job dan penghapusan tidak berjalan otomatis. Lihat [Web Reliability and Queue](web-reliability.md) untuk batas tiga attempt, resume MP4 dan recovery.
 
-UI polling paling cepat sekali per detik saat aktif, lima detik saat idle, lima belas detik saat tersembunyi dan backoff sampai tiga puluh detik setelah gangguan API. Preferensi browser menyimpan ID inspeksi/folder, bukan URL sumber. Respons publik tidak menyertakan payload privat, cookies atau URL media bertoken. URL input tetap diperlukan pada payload privat SQLite untuk ekstraksi ulang; database lokal harus diperlakukan sebagai data privat dan tidak masuk Git.
+UI mengecek progres setiap dua detik saat aktif, lima detik saat idle, dan lima belas detik saat tersembunyi. Jeda bisa mencapai tiga puluh detik setelah gangguan API. Preferensi browser menyimpan ID inspeksi/folder, bukan URL sumber. Respons publik tidak menyertakan payload privat, cookies atau URL media bertoken. URL input tetap diperlukan pada payload privat SQLite untuk ekstraksi ulang. Database lokal harus diperlakukan sebagai data privat dan tidak masuk Git.
 
-Sesi browser opt-in tersedia melalui panel **Sesi IDLIX opsional**. Pilih profil, beri persetujuan, lalu **Login di IDLIX**; pemeriksaan setelah kembali ke tab berjalan otomatis. Safari live telah terhubung dan menampilkan kelas 1080p dengan sampel frame 1920×804. Guest masih meminta verifikasi dengan batas 720p; T02 belum lengkap untuk format guest. Lihat [Browser Sessions](web-browser-sessions.md) untuk panduan, privasi dan batas bukti. Film live penuh belum diuji sampai selesai.
+Sesi browser opt-in tersedia melalui panel **Akun IDLIX** di bawah pengaturan film. Pilih profil, beri persetujuan, lalu **Sambungkan akun**; pemeriksaan setelah kembali ke tab berjalan otomatis. Safari live telah terhubung dan menampilkan kelas 1080p dengan sampel frame 1920×804. Guest masih meminta verifikasi dengan batas 720p; T02 belum lengkap untuk format guest. Lihat [Browser Sessions](web-browser-sessions.md) untuk panduan, privasi dan batas bukti. Film live penuh belum diuji sampai selesai.
 
 ## API yang tersedia
 
@@ -56,6 +59,8 @@ Semua mutasi memerlukan Origin lokal dan token `X-CSRF-Token` dari `GET /api/ses
 | `POST /api/jobs` | Buat download dari inspection, choice/policy dan folder ID |
 | `GET /api/jobs`, `/api/jobs/{id}` | Snapshot semua pekerjaan aktif dan dua puluh terbaru/detail |
 | `GET /api/history` | Riwayat download berpaginasi |
+| `GET /api/library` | Unduhan dan riwayat dengan filter, pagination, dan grup film |
+| `GET /api/jobs/{id}/attempts` | Percobaan untuk unduhan yang sama |
 | `POST /api/jobs/{id}/cancel` | Batalkan queued/aktif |
 | `POST /api/jobs/{id}/retry` | Attempt baru dengan batas retry |
 | `DELETE /api/jobs/{id}/files` | Hapus hasil terminal, pertahankan riwayat |

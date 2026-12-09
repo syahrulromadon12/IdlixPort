@@ -8,13 +8,13 @@ Periksa tautan film terlebih dahulu. Pilihan bahasa berasal dari metadata sumber
 
 - **Tanpa subtitle:** simpan video dan audio saja.
 - **File terpisah:** simpan video beserta SRT dengan basename yang sama, misalnya `media.mp4` dan `media.id.srt`.
-- **Gabungkan dalam MKV:** FFmpeg menyalin stream video/audio tanpa encoding ulang dan menambahkan track subtitle dengan label bahasa serta disposition default. Subtitle bukan burn-in; player yang mendukung MKV dapat menonaktifkan track tersebut.
+- **Sertakan dalam video:** FFmpeg menyalin stream video/audio tanpa encoding ulang ke MKV dan menambahkan track subtitle dengan label bahasa serta disposition default. Subtitle bukan burn-in; player yang mendukung MKV dapat menonaktifkan track tersebut.
 
 Sumber teks SRT, VTT dan ASS didukung dan dinormalisasi menjadi SRT. Setiap unduhan subtitle dibatasi 2 MiB dan melewati transport jaringan yang sama dengan media. FFmpeg hanya membaca input lokal dengan protokol/demuxer terbatas. Bahasa yang diminta tetapi hilang saat download menjadi kegagalan subtitle, bukan diganti diam-diam.
 
 ## Video tersimpan, subtitle gagal
 
-Status **Hasil parsial** berarti video valid tersedia tetapi permintaan subtitle belum terpenuhi. Pengguna dapat mengambil video yang tersimpan, **Coba lagi**, atau **Lanjut tanpa subtitle**. Aplikasi tidak otomatis menandainya selesai.
+Status **Belum lengkap** berarti video valid tersedia tetapi permintaan subtitle belum terpenuhi. Buka detail unduhan untuk mengambil video, memilih **Coba lagi**, atau **Lanjut tanpa subtitle**. Aplikasi tidak otomatis menandainya selesai.
 
 Retry membuat attempt baru, memeriksa sumber/sesi kembali, menyalin video yang sudah divalidasi, kemudian mengulang subtitle tanpa mengunduh ulang stream video. Identitas sumber dan kualitas video harus sesuai; video asal tetap tersedia. Batas tiga attempt tetap berlaku. Pembersihan tidak menghapus video yang sedang atau akan dipakai recovery. Jika subtitle bertautan sementara sudah kedaluwarsa, retry mengambil metadata sumber yang baru.
 
@@ -22,17 +22,17 @@ Lanjut tanpa subtitle adalah persetujuan eksplisit atas video lokal. Tidak membu
 
 ## Batch
 
-Buka **Unduh banyak film**, tempel satu URL per baris, pilih folder, kualitas dan subtitle, kemudian **Mulai batch**.
+Di **Tambah film**, tempel beberapa tautan pada bidang yang sama, satu per baris. Pilih **Lanjutkan**, atur kualitas, lokasi hasil dan subtitle, kemudian **Unduh N film** sesuai jumlah yang ditambahkan. Satu tautan menggunakan pemeriksaan kualitas per film; beberapa tautan memakai pengaturan bersama. Mengubah daftar menyembunyikan pengaturan lama sampai **Lanjutkan** dipilih kembali.
 
-- Maksimum 20 baris URL sebelum deduplikasi; URL identik hanya menjadi satu film.
+- UI menerima maksimum 20 tautan unik dan menghapus duplikat sebelum mengirim. API tetap membatasi payload ke 20 URL sebelum deduplikasi.
 - Semua URL dan kebijakan host divalidasi sebelum penerimaan. Jika invalid atau kapasitas tidak cukup, seluruh batch ditolak tanpa enqueue sebagian.
 - Kapasitas antrean 20 menghitung child jobs aktif. Parent batch disimpan terpisah dan tidak memakai slot unduhan. Penerimaan berlangsung dalam transaksi SQLite agar request bersamaan tidak melampaui kapasitas.
-- **Maksimum 1080p** dan **Terbaik tersedia** dihitung ulang per film ketika gilirannya dimulai. Media URL dan sesi tidak digunakan ulang dari film sebelumnya.
+- **Tertinggi hingga 1080p** dan **Tertinggi yang tersedia** dihitung ulang per film ketika gilirannya dimulai. Media URL dan sesi tidak digunakan ulang dari film sebelumnya.
 - Default subtitle batch adalah Indonesia dalam MKV jika tersedia, selain itu tanpa subtitle. Pilihan bahasa eksplisit yang tidak tersedia menghasilkan video parsial.
-- Satu film gagal tidak menghentikan film berikutnya. Ringkasan menampilkan jumlah antre, berjalan, selesai, parsial, gagal dan batal. Detail film menyediakan retry; tombol **Muat ulang film** menyegarkan detail yang terbuka.
+- Satu film gagal tidak menghentikan film berikutnya. Buka grup di **Unduhan** untuk melihat pekerjaan yang perlu dipantau atau ditangani. Grup di **Riwayat** memuat hasil yang cocok dengan pencarian dan filter. Daftar di dalam grup menampilkan maksimal 10 film per halaman.
 - Cancel batch membatalkan child jobs yang belum selesai. Retry per film memperbarui attempt aktif pada posisi film yang sama. Ringkasan dan pemetaan tetap tersedia setelah restart.
 
-Sesi browser tetap opt-in. Untuk memulai login dengan form batch saja, aplikasi memakai URL pertama yang tidak kosong. Sesi hanya dipakai untuk host sumber yang sesuai; film dari host lain tidak menerima cookie tersebut.
+Sesi browser tetap opt-in. Untuk memulai login dari daftar film, aplikasi memakai tautan pertama yang tidak kosong. Sesi hanya dipakai untuk host sumber yang sesuai; film dari host lain tidak menerima cookie tersebut.
 
 ## Kontrak dan penyimpanan
 

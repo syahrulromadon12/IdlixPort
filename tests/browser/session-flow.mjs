@@ -16,8 +16,8 @@ let chromeErrors = ''; chrome.stderr.on('data', (data) => { chromeErrors = (chro
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function until(check, message, timeout = 20000) {
   const end = Date.now() + timeout;
-  while (Date.now() < end) { try { const result = await check(); if (result) return result; } catch (error) { if (error.message.includes("SyntaxError")) throw error; } await sleep(100); }
-  try { console.error('Browser diagnostic', await evaluate(`JSON.stringify({connection:document.querySelector('#connection')?.textContent,cards:[...document.querySelectorAll('#jobs .job')].map(e=>({id:e.dataset.jobId,state:e.className}))})`)); } catch {}
+  while (Date.now() < end) { try { const result = await check(); if (result) return result; } catch (error) { if (error.message.includes("SyntaxError")) throw error; } await sleep(500); }
+  try { console.error('Browser diagnostic', await evaluate(`JSON.stringify({connection:document.querySelector('#connection')?.textContent,session:document.querySelector('#session-status')?.textContent,badge:document.querySelector('#session-badge')?.textContent,retryDisabled:document.querySelector('#session-retry')?.disabled,cards:[...document.querySelectorAll('#jobs .job')].map(e=>({id:e.dataset.jobId,state:e.className}))})`)); } catch {}
   throw new Error(message);
 }
 let socket;
@@ -37,7 +37,7 @@ async function evaluate(expression) {
   return value.result.value;
 }
 async function click(selector) {
-  const point = await evaluate(`(() => {const e=document.querySelector(${JSON.stringify(selector)});if(!e)throw Error('missing element');e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
+  const point = await evaluate(`(() => {const e=document.querySelector(${JSON.stringify(selector)});if(!e)throw Error('missing element: '+${JSON.stringify(selector)});for(let p=e.parentElement;p;p=p.parentElement)if(p.tagName==='DETAILS'&&e!==p.querySelector(':scope > summary'))p.open=true;e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();if(!r.width||!r.height)throw Error('hidden element: '+${JSON.stringify(selector)});return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
   await command('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...point });
   await command('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...point });
 }
@@ -60,7 +60,7 @@ try {
   await command('Emulation.setTimezoneOverride', { timezoneId: 'Asia/Jakarta' });
   await command('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloadDir });
   await command('Page.navigate', { url: base });
-  await until(() => evaluate(`document.querySelector('#inspect-button')?.disabled === false`), 'UI did not connect');
+  await until(() => evaluate(`document.querySelector('#connection')?.classList.contains('online')`), 'UI did not connect');
 
   const cookieControl = process.argv[5];
   assert.ok(cookieControl, 'Synthetic cookie control required');
@@ -88,12 +88,15 @@ try {
   assert.equal(await evaluate(`(()=>{const completed=state.inspection;renderInspection({...completed,state:'failed',error:{message:'Old inspection error',action:'Retry'}});renderInspection(completed);return document.querySelector('#notice').hidden;})()`),true);
   assert.equal(await evaluate(`(()=>{notice('Unrelated download error');renderInspection(state.inspection);const text=document.querySelector('#notice').textContent;notice();return text;})()`),'Unrelated download error');
   assert.equal(await evaluate(`JSON.stringify(localStorage).includes('SYNTHETIC_COOKIE_SECRET')`),false);
-  assert.equal(await evaluate(`document.querySelector('.mode').textContent`),'SESI AKUN TERHUBUNG');
+  assert.equal(await evaluate(`document.querySelector('#session-badge').textContent`),'Terhubung');
   assert.equal(await evaluate(`document.documentElement.scrollWidth <= innerWidth`),true);
   await click('#download-button');
   await until(() => evaluate(`!!document.querySelector('#jobs .job.running')`),'Auth download not started');
+  const authJob=await evaluate(`document.querySelector('#jobs .job.running').dataset.jobId`);
+  await click('[data-view="add"]');
   await click('#session-disconnect');
-  await until(() => evaluate(`document.querySelector('#session-disconnect').hidden && !!document.querySelector('#jobs .job.cancelled')`),'Disconnect did not stop auth job');
+  await until(async () => (await (await fetch(`${base}/api/jobs/${authJob}`)).json()).state==='cancelled','Disconnect did not stop auth job');
+  await until(()=>evaluate(`document.querySelector('#session-disconnect').hidden`),'Disconnect did not finish');
   assert.equal(await evaluate(`document.querySelector('#session-consent').checked`),false);
   // A wrong-profile guest must not be labelled connected. Retry retains active consent.
   await writeFile(cookieControl,'permission');
@@ -101,12 +104,13 @@ try {
   await until(() => evaluate(`!document.querySelector('#session-retry').hidden`),'Permission recovery missing');
   await writeFile(cookieControl,'verification');
   await click('#session-retry');
-  await until(() => evaluate(`document.querySelector('#session-status').textContent.includes('IDLIX meminta verifikasi browser')`),'Verification state missing');
+  await until(() => evaluate(`sessionState?.error?.code==='VERIFICATION_REQUIRED' && document.querySelector('#session-status').textContent.includes(sessionState.error.message)`),'Verification state missing');
   assert.equal(await evaluate(`document.querySelector('#session-badge').textContent`),'Akun dikenali');
   await writeFile(cookieControl,'member'); await click('#session-retry');
   await until(() => evaluate(`document.querySelector('#session-badge').textContent==='Terhubung'`),'Retry did not reconnect');
-  await until(() => evaluate(`!!document.querySelector('#jobs .reinspect-job')`),'Stale session recovery missing');
-  await click('#jobs .reinspect-job');
+  await click('[data-view="history"]');
+  await until(() => evaluate(`!!document.querySelector('#history-jobs .reinspect-job')`),'Stale session recovery missing');
+  await click('#history-jobs .reinspect-job');
   await until(() => evaluate(`[...document.querySelectorAll('.choice strong')].some(e=>e.textContent==='1080p') && !document.querySelector('#selection').hidden`),'History source reinspection failed');
   await evaluate(`window.scrollTo(0,0)`); await sleep(100);
   const layout=await command('Page.getLayoutMetrics');
