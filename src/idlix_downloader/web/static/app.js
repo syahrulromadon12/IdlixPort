@@ -28,12 +28,11 @@ function duration(number) {
   const minutes = Math.ceil(number / 60);
   return minutes >= 60 ? `${Math.floor(minutes / 60)} jam ${minutes % 60} menit` : `${minutes} menit`;
 }
-function notice(message = "", owner = "", showSession = false) {
+function notice(message = "", owner = "") {
   const box = $("notice");
   box.dataset.owner = owner;
   if (box.textContent !== message) box.textContent = message;
   box.hidden = !message;
-  $("show-session").hidden = !showSession;
 }
 function connection(online) {
   $("connection").textContent = online ? "Lokal siap" : "Terputus · mencoba lagi";
@@ -211,16 +210,14 @@ function renderInspection(job) {
     $("selection").hidden = true;
     if (job.error?.code === "VERIFICATION_REQUIRED" && job.used_browser_session === false) {
       const connecting = sessionState?.state === "connecting";
-      const showSession = sessionState?.state === "disconnected" && sessionState.profiles.length > 0;
       if (connecting) {
         $("inspection-status").textContent = "Memeriksa sesi akun untuk mencoba ulang tautan…";
         if ($("notice").dataset.owner === "inspection") notice();
       } else {
-        const message = "IDLIX meminta verifikasi sebelum memberikan pilihan kualitas untuk tautan ini. " +
-          (showSession
-            ? "Sambungkan akun IDLIX atau gunakan tautan media yang bisa diakses tanpa akun."
-            : "Untuk melanjutkan tanpa akun, gunakan tautan media yang tersedia untuk tamu.");
-        notice(message, "inspection", showSession);
+        const next = sessionState?.profiles.length
+          ? "Jika situs meminta login, buka Akun IDLIX di atas form untuk menyambungkan sesi."
+          : "Jika tautan tetap tidak bisa diperiksa, gunakan sumber lain yang mengizinkan akses tamu.";
+        notice(`IDLIX meminta verifikasi sebelum memberikan pilihan kualitas. Periksa pemutaran di situs IDLIX. ${next}`, "inspection");
       }
     } else if (job.error) {
       notice([job.error.message, job.error.action].filter(Boolean).join(" "), "inspection");
@@ -577,7 +574,7 @@ $("cancel-inspection").addEventListener("click", async () => {
 
 let sessionState = null, sessionBusy = false, sessionActionBusy = false, sessionTimer = null, sessionRevision = null;
 const sessionMessages = {
-  disconnected: "Mode tanpa akun. Tempel tautan film sebelum menghubungkan sesi.",
+  disconnected: "Tempel tautan IDLIX sebelum menyambungkan akun.",
   connecting: "Menunggu login. Setelah login di profil pilihan, kembali ke tab ini; sesi diperiksa otomatis hingga dua menit.",
   connected: "Akun diterima sumber dan format media siap dipilih.",
   disconnecting: "Menghentikan pekerjaan terkait sebelum membuang salinan sesi…",
@@ -603,7 +600,7 @@ function renderSession(data) {
   $("session-disconnect").hidden = !locked;
   $("session-disconnect").disabled = data.state === "disconnecting";
   $("session-retry").hidden = !["error", "expired"].includes(data.state);
-  $("session-badge").textContent = data.state === "connected" ? "Terhubung" : data.account_verified ? "Akun dikenali" : data.state === "connecting" ? "Menunggu login" : data.state === "expired" ? "Sesi kedaluwarsa" : data.state === "error" ? "Koneksi bermasalah" : "Tanpa koneksi akun";
+  $("session-badge").textContent = data.state === "connected" ? "Terhubung" : data.account_verified ? "Akun dikenali" : data.state === "connecting" ? "Menunggu login" : data.state === "expired" ? "Sesi kedaluwarsa" : data.state === "error" ? "Koneksi bermasalah" : "Tanpa akun";
   const messages = [sessionMessages[data.state]];
   if (data.account_verified && !data.media_ready) messages.push("Akun dikenali; akses media belum siap.");
   if (data.error) messages.push(data.error.message, data.error.action);
@@ -670,15 +667,6 @@ async function sessionAction(operation) {
     sessionTimer=setTimeout(sessionRefresh,5000);
   }
 }
-$("show-session").addEventListener("click", () => {
-  $("browser-session-panel").open = true;
-  if (sessionState?.state === "disconnected" &&
-      $("session-profile").value && $("session-consent").checked) {
-    sessionAction("connect");
-  } else {
-    $("session-profile").focus();
-  }
-});
 $("session-consent").addEventListener("change", () => {$("session-connect").disabled=!$("session-consent").checked || !sessionState?.profiles.length;});
 $("session-connect").addEventListener("click", () => sessionAction("connect"));
 $("session-retry").addEventListener("click", () => sessionAction("retry"));

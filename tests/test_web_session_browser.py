@@ -22,7 +22,7 @@ def session_server(tmp_path, media_server, monkeypatch):
     listener.bind(("127.0.0.1", 0))
     port = listener.getsockname()[1]
     app, profile, _ = make_session_app(
-        tmp_path, media_server, monkeypatch, port=port, browser="safari"
+        tmp_path, media_server, monkeypatch, port=port, browser="safari", download_delay=8
     )
     profile.cookie_file.write_text("guest")
     server = uvicorn.Server(

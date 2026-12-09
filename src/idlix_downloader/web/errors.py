@@ -54,6 +54,12 @@ ERRORS = {
         "Login pada profil browser yang dipilih, lalu pilih Coba lagi. "
         "Memutar film saja belum menjamin sesi terbaca.",
     ),
+    "SOURCE_ACCESS_DENIED": (
+        "Sumber menolak akses dari IdlixPort.",
+        False,
+        "Periksa apakah tautan dapat diputar di situs sumber. "
+        "Jika sumber meminta akun, gunakan sesi yang punya akses.",
+    ),
     "INVALID_INPUT": ("Input tidak valid.", False, "Periksa tautan dan pilihan Anda."),
     "INSPECTION_EXPIRED": ("Hasil pemeriksaan sudah kedaluwarsa.", True, "Periksa ulang tautan."),
     "PROBE_LIMIT": ("Sumber melebihi batas pemeriksaan.", False, "Coba sumber media lain."),
@@ -79,7 +85,11 @@ ERRORS = {
         "Periksa ulang sumber.",
     ),
     "UNKNOWN_RESOLUTION": ("Resolusi sumber belum dapat dibuktikan.", False, "Pilih sumber lain."),
-    "RESUME_UNAVAILABLE": ("File parsial tidak cocok dengan sumber saat ini.", False, "Periksa ulang untuk memulai unduhan baru."),
+    "RESUME_UNAVAILABLE": (
+        "File parsial tidak cocok dengan sumber saat ini.",
+        False,
+        "Periksa ulang untuk memulai unduhan baru.",
+    ),
     "SOURCE_UNAVAILABLE": ("Sumber tidak dapat diproses.", True, "Periksa URL dan coba lagi."),
     "VERIFICATION_REQUIRED": (
         "IDLIX meminta pemeriksaan tambahan untuk video ini. "
@@ -104,7 +114,8 @@ ERRORS = {
         "",
     ),
     "NETWORK_BLOCKED_EXTERNAL": (
-        "Format stream ini memerlukan pengunduh eksternal. IdlixPort hanya mengizinkan pengunduh internal.",
+        "Format stream ini memerlukan pengunduh eksternal. "
+        "IdlixPort hanya mengizinkan pengunduh internal.",
         False,
         "",
     ),
@@ -147,7 +158,7 @@ def safe_blocked_host(value):
     return None
 
 
-def public_error(error):
+def public_error(error, *, has_account_session=False):
     if isinstance(error, AppError):
         return error.public()
     text = str(error).lower()
@@ -168,10 +179,10 @@ def public_error(error):
         code = "NETWORK_BLOCKED_ADDRESS"
     elif "network_blocked" in text or "proxy_blocked" in text:
         code = "NETWORK_BLOCKED"
-    elif "http error 401" in text or "http error 403" in text or "api idlix menolak sesi" in text:
-        code = "SESSION_EXPIRED"
     elif "verifikasi pemutaran" in text:
         code = "VERIFICATION_REQUIRED"
+    elif "http error 401" in text or "http error 403" in text or "api idlix menolak sesi" in text:
+        code = "SESSION_EXPIRED" if has_account_session else "SOURCE_ACCESS_DENIED"
     elif isinstance(error, OSError) and error.errno == 28:
         code = "DISK_FULL"
     result = AppError(code).public()

@@ -233,7 +233,11 @@ class IdlixIE(DooplayIE):
         )
         if not isinstance(value, dict):
             raise ExtractorError("Respons API IDLIX tidak didukung.", expected=True)
-        if value.get("error"):
+        playback_verification = (
+            urlsplit(endpoint).path.startswith("/api/watch/play-info/")
+            and value.get("verification")
+        )
+        if value.get("error") and not playback_verification:
             raise ExtractorError(
                 "API IDLIX menolak sesi. Periksa akses akun, masa berlaku cookies, "
                 "atau buka player di browser jika situs meminta verifikasi.",

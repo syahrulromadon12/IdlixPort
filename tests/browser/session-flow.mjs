@@ -65,7 +65,14 @@ try {
   const cookieControl = process.argv[5];
   assert.ok(cookieControl, 'Synthetic cookie control required');
   await until(() => evaluate(`document.querySelector('#session-profile').options.length > 0`), 'Profiles missing');
-  await click('#browser-session-panel > summary');
+  assert.equal(await evaluate(`document.querySelector('#browser-session-panel').nextElementSibling.id`), 'inspect-form');
+  assert.equal(await evaluate(`document.querySelector('#browser-session-panel').open`), false);
+  assert.equal(await evaluate(`document.querySelector('#session-badge').textContent`), 'Tanpa akun');
+  assert.ok(await evaluate(`document.querySelector('#inspect-form').getBoundingClientRect().top - document.querySelector('#browser-session-panel').getBoundingClientRect().bottom >= 16`));
+  await evaluate(`document.querySelector('#browser-session-panel > summary').focus()`);
+  await command('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r',unmodifiedText:'\r'});
+  await command('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+  assert.equal(await evaluate(`document.querySelector('#browser-session-panel').open`), true);
   assert.equal(await evaluate(`document.querySelector('#session-consent').checked`), false);
   assert.equal(await evaluate(`document.querySelector('#session-connect').disabled`), true);
   await click('#source-url');
@@ -73,6 +80,7 @@ try {
   await click('#inspect-button');
   await until(() => evaluate(`!!document.querySelector('.choice strong')`),'Guest inspection missing');
   assert.equal(await evaluate(`[...document.querySelectorAll('.choice strong')].some(e=>e.textContent==='1080p')`),false);
+  assert.equal(await evaluate(`(()=>{const completed=state.inspection;renderInspection({...completed,state:'failed',used_browser_session:false,error:{code:'VERIFICATION_REQUIRED'}});const actionable=document.querySelector('#notice').textContent.includes('Akun IDLIX di atas form')&&document.querySelector('#selection').hidden;renderInspection(completed);return actionable&&document.querySelector('#notice').hidden;})()`),true);
   await click('#session-consent');
   await click('#session-connect');
   await until(() => evaluate(`document.querySelector('#session-badge').textContent==='Menunggu login'`),'Waiting login missing');

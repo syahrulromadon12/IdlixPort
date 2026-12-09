@@ -34,7 +34,17 @@
     </aside>
     <section class="workspace" aria-label="Pengunduhan">
       <div class="intro"><h1 id="add-title" tabindex="-1">Tambah film</h1></div>
-      <button id="show-session" class="button secondary" type="button" hidden>Sambungkan akun yang sudah login</button>
+      <details id="browser-session-panel" class="session-panel">
+        <summary>Akun IDLIX <span id="session-badge">Tanpa akun</span></summary>
+        <p class="field-hint">Opsional. Gunakan akun yang sudah login jika sumber memerlukan akses akun.</p>
+        <label for="session-profile">Browser dan profil</label><select id="session-profile"></select>
+        <p id="session-no-profiles" class="field-hint" hidden>Belum ada profil browser yang dapat dibaca di perangkat ini. Mode tanpa akun tetap tersedia.</p>
+        <label class="session-consent"><input id="session-consent" type="checkbox"> Saya mengizinkan IdlixPort membaca cookies IDLIX dari profil ini selama koneksi aktif.</label>
+        <p class="field-hint">Cookies hanya berada di memori. Izin OS/Keychain mungkin muncul. Aplikasi tidak meminta password IDLIX dan tidak melakukan logout browser.</p>
+        <p id="session-status" role="status" aria-live="polite"></p>
+        <p id="session-manual" class="field-hint" hidden>Buka <a id="session-login-link" target="_blank" rel="noopener noreferrer">situs IDLIX</a> pada profil pilihan, lalu kembali ke tab ini. Profil tab baru tidak dapat dipastikan otomatis. Jika browser aplikasi berbeda, salin alamat dan buka sendiri pada browser/profil yang dipilih.</p>
+        <div class="job-actions"><button id="session-connect" class="button secondary" type="button" disabled>Sambungkan akun</button><button id="session-retry" class="button secondary" type="button" hidden>Coba lagi</button><button id="session-disconnect" class="button secondary" type="button" hidden>Putuskan koneksi</button></div>
+      </details>
       <form id="inspect-form" class="card link-card">
         <label for="source-url">Tautan film atau serial</label>
         <textarea id="source-url" name="url" rows="3" required maxlength="164000" autocomplete="off" spellcheck="false" aria-describedby="source-hint source-count" placeholder="Tempel tautan di sini"></textarea>
@@ -69,17 +79,6 @@
           <div class="download-footer"><button id="batch-submit" class="button primary" type="submit" disabled>Unduh film</button></div><p id="batch-status" role="status"></p>
         </form>
       </section>
-      <details id="browser-session-panel" class="card session-panel">
-        <summary>Akun IDLIX <span id="session-badge">Tanpa akun</span></summary>
-        <p class="field-hint">Opsional. Gunakan akun yang sudah login jika sumber memerlukan akses akun.</p>
-        <label for="session-profile">Browser dan profil</label><select id="session-profile"></select>
-        <p id="session-no-profiles" class="field-hint" hidden>Belum ada profil browser yang dapat dibaca di perangkat ini. Mode tanpa akun tetap tersedia.</p>
-        <label class="session-consent"><input id="session-consent" type="checkbox"> Saya mengizinkan IdlixPort membaca cookies IDLIX dari profil ini selama koneksi aktif.</label>
-        <p class="field-hint">Cookies hanya berada di memori. Izin OS/Keychain mungkin muncul. Aplikasi tidak meminta password IDLIX dan tidak melakukan logout browser.</p>
-        <p id="session-status" role="status" aria-live="polite"></p>
-        <p id="session-manual" class="field-hint" hidden>Buka <a id="session-login-link" target="_blank" rel="noopener noreferrer">situs IDLIX</a> pada profil pilihan, lalu kembali ke tab ini. Profil tab baru tidak dapat dipastikan otomatis. Jika browser aplikasi berbeda, salin alamat dan buka sendiri pada browser/profil yang dipilih.</p>
-        <div class="job-actions"><button id="session-connect" class="button secondary" type="button" disabled>Sambungkan akun</button><button id="session-retry" class="button secondary" type="button" hidden>Coba lagi</button><button id="session-disconnect" class="button secondary" type="button" hidden>Putuskan koneksi</button></div>
-      </details>
     </section>
     </section>
     <section id="view-downloads" aria-labelledby="queue-title" hidden>

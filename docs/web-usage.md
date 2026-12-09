@@ -43,7 +43,7 @@ Aplikasi memeriksa ruang kosong minimal 1 GiB ditambah 2,5 kali estimasi ukuran 
 
 UI mengecek progres setiap dua detik saat aktif, lima detik saat idle, dan lima belas detik saat tersembunyi. Jeda bisa mencapai tiga puluh detik setelah gangguan API. Preferensi browser menyimpan ID inspeksi/folder, bukan URL sumber. Respons publik tidak menyertakan payload privat, cookies atau URL media bertoken. URL input tetap diperlukan pada payload privat SQLite untuk ekstraksi ulang. Database lokal harus diperlakukan sebagai data privat dan tidak masuk Git.
 
-Sesi browser opt-in tersedia melalui panel **Akun IDLIX** di bawah pengaturan film. Pilih profil, beri persetujuan, lalu **Sambungkan akun**; pemeriksaan setelah kembali ke tab berjalan otomatis. Safari live telah terhubung dan menampilkan kelas 1080p dengan sampel frame 1920×804. Guest masih meminta verifikasi dengan batas 720p; T02 belum lengkap untuk format guest. Lihat [Browser Sessions](web-browser-sessions.md) untuk panduan, privasi dan batas bukti. Film live penuh belum diuji sampai selesai.
+Sesi browser opsional tersedia lewat baris **Akun IDLIX** di atas form tautan. Tempel tautan IDLIX, buka baris akun, pilih profil, beri persetujuan, lalu pilih **Sambungkan akun**. Saat sesi berhasil terhubung, aplikasi otomatis memeriksa ulang tautan yang sebelumnya diperiksa. Mode tanpa akun tersedia untuk sumber yang mengizinkan pemutaran sebagai tamu. Jika IDLIX meminta verifikasi pemutaran, pilihan kualitas belum tersedia sampai sumber mengizinkan akses. Lihat [Browser Sessions](web-browser-sessions.md) untuk panduan, privasi, dan batas bukti.
 
 ## API yang tersedia
 

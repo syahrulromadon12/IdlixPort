@@ -21,7 +21,7 @@ from idlix_downloader.web.config import WebConfig
 from idlix_downloader.web.runner import Runner
 
 
-def fixture_worker(port):
+def fixture_worker(port, download_delay=1.2):
     # No production switch for allowing private IPs. Only this test child routes
     # the validated public fixture address back to the loopback media server.
     return f"""
@@ -45,7 +45,7 @@ def run(config,events):
         time.sleep(5)
     if config['kind']=='download':
         events.phase('extracting')
-        time.sleep(1.2)
+        time.sleep({download_delay})
     return original_run(config,events)
 worker.run_job=run
 sys.exit(worker.main())
@@ -206,6 +206,16 @@ def test_input_errors_and_failure_are_safe(flow_client):
         ).status_code
         == 422
     )
+
+
+def test_guest_source_denial_is_not_reported_as_an_expired_account(flow_client):
+    client, *_ = flow_client
+    response = client.post("/api/inspections", json={"url": "http://source.example/denied.mp4"})
+    assert response.status_code == 202
+    result = wait_job(client, response.json()["id"])
+    assert result["state"] == "failed"
+    assert result["used_browser_session"] is False
+    assert result["error"]["code"] == "SOURCE_ACCESS_DENIED"
 
 
 def test_probe_timeout_is_terminal_and_not_completed(flow_client, monkeypatch):

@@ -250,6 +250,21 @@ def test_browser_verification_is_reported_without_claim_attempt(monkeypatch):
     assert not any(endpoint.endswith("/api/watch/session/claim") for endpoint, _ in calls)
 
 
+def test_playback_verification_takes_precedence_over_generic_api_error(monkeypatch):
+    adapter = IdlixIE(YoutubeDL({"quiet": True}))
+    calls = []
+
+    def download_json(endpoint, *_args, **_kwargs):
+        calls.append(endpoint)
+        assert "/api/watch/play-info/" in endpoint
+        return {"error": "fixture error", "verification": {"siteKey": "public-fixture-key"}}
+
+    monkeypatch.setattr(adapter, "_download_json", download_json)
+    with pytest.raises(ExtractorError, match="verifikasi pemutaran di browser"):
+        adapter._extract_next_video(PAGE, "Synthetic Film", "fixture", "movie")
+    assert len(calls) == 1
+
+
 def test_series_episode_uses_episode_id_and_playback_kind(monkeypatch):
     adapter = IdlixIE(YoutubeDL({"quiet": True}))
     url = "https://z3.idlixku.com/series/sample/season/2/episode/3"

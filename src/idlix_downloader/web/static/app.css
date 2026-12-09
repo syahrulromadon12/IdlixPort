@@ -96,8 +96,8 @@ summary:hover{color:var(--accent)}
 .download-footer>div{margin-right:auto}
 .download-footer strong,.download-footer small{display:block;font-size:.85rem}
 .download-footer small{font-size:.8rem;color:var(--muted);margin-top:3px}
-.session-panel{margin-top:20px;background:transparent;padding:8px 20px;border-radius:8px}
-.session-panel summary{font-weight:600;font-size:.85rem}
+.session-panel{margin:0 0 20px;border-block:1px solid var(--rule)}
+.session-panel summary{font-weight:600;font-size:.9rem}
 .session-panel summary span{font-weight:400;color:var(--muted);margin-left:12px}
 .session-panel>label,.session-panel>p{margin-top:14px}
 .session-panel .job-actions{margin-bottom:12px}

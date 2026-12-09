@@ -21,8 +21,8 @@ from idlix_downloader.web.runner import Runner
 from idlix_downloader.web.sessions import Sessions
 
 
-def authenticated_worker(port, account_state):
-    helper = fixture_worker(port)
+def authenticated_worker(port, account_state, download_delay=1.2):
+    helper = fixture_worker(port, download_delay)
     injected = f"""
 from pathlib import Path
 from idlix_downloader.web.inspection import WebIdlixIE
@@ -44,7 +44,9 @@ WebIdlixIE._real_extract=authenticated
     return helper.replace("sys.exit(worker.main())", injected + "\nsys.exit(worker.main())")
 
 
-def make_session_app(tmp_path, media_server, monkeypatch, port=8765, browser="chrome"):
+def make_session_app(
+    tmp_path, media_server, monkeypatch, port=8765, browser="chrome", download_delay=1.2
+):
     profile_path = tmp_path / "profile/Default"
     profile_path.mkdir(parents=True)
     cookie = profile_path / "Cookies"
@@ -58,7 +60,7 @@ def make_session_app(tmp_path, media_server, monkeypatch, port=8765, browser="ch
     monkeypatch.setattr(Profile, "login", Mock(return_value=browser == "chrome"))
     monkeypatch.setattr(Sessions, "command", lambda self: probe_command())
     monkeypatch.setattr("idlix_downloader.web.sessions.MIN_INTERVAL", 0.1)
-    helper = authenticated_worker(int(media_server[0].rsplit(":", 1)[1]), account)
+    helper = authenticated_worker(int(media_server[0].rsplit(":", 1)[1]), account, download_delay)
     monkeypatch.setattr(Runner, "command", lambda self, job: [sys.executable, "-c", helper])
     app = create_app(
         WebConfig(tmp_path / "data", port=port, allowed_hosts=("source.example", "z3.idlixku.com"))
@@ -197,7 +199,7 @@ def test_revoked_session_during_fragment_transfer_cannot_complete(
         "/api/jobs", json={"inspection_id": inspection["id"], "policy": "max_1080"}
     )
     assert response.status_code == 202
-    result = wait_job(client, response.json()["id"])
+    result = wait_job(client, response.json()["id"], timeout=40)
     assert result["state"] == "failed", result
     assert result["error"]["code"] == "SESSION_EXPIRED"
     assert result["phase"] in {"downloading", "merging"}

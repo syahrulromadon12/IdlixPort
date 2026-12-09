@@ -282,7 +282,7 @@ def finalize(config, events, video, effective, info, resumed=False, source_error
                 raise AppError("SUBTITLE_FAILED")
         result["subtitle_status"] = status
     except Exception as error:
-        code = error.code if isinstance(error, AppError) else public_error(error)["code"]
+        code = public_error(error, has_account_session=bool(config.get("require_account")))["code"]
         if code == "SOURCE_UNAVAILABLE":
             code = "SUBTITLE_FAILED"
         paths = [video]
@@ -322,5 +322,7 @@ def run_job(config, events):
             if identity(info) != config["source_identity"]:
                 raise AppError("SUBTITLE_UNAVAILABLE")
     except Exception as failure:
-        error = public_error(failure)["code"]
+        error = public_error(
+            failure, has_account_session=bool(config.get("require_account"))
+        )["code"]
     return finalize(config, events, video, effective, info, source_error=error)

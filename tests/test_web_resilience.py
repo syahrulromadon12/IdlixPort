@@ -204,7 +204,11 @@ def test_api_retry_reextracts_after_inspection_expiry(flow_client):
 
 
 def test_specific_safe_source_errors():
-    assert public_error(Exception("HTTP Error 403: token=SECRET"))["code"] == "SESSION_EXPIRED"
+    error = Exception("HTTP Error 403: token=SECRET")
+    assert public_error(error)["code"] == "SOURCE_ACCESS_DENIED"
+    assert public_error(error, has_account_session=True)["code"] == "SESSION_EXPIRED"
+    verification = Exception("HTTP Error 403: verifikasi pemutaran diperlukan")
+    assert public_error(verification)["code"] == "VERIFICATION_REQUIRED"
     assert public_error(OSError(28, "No space left"))["code"] == "DISK_FULL"
     assert "SECRET" not in json.dumps(public_error(Exception("HTTP Error 401: SECRET")))
 

@@ -54,7 +54,7 @@ def probe(config):
             result["media_ready"] = any(choice["audio_available"] for choice in choices(info))
             result["max_height"] = info.get("session_max_height")
     except Exception as error:
-        result["code"] = public_error(error)["code"]
+        result["code"] = public_error(error, has_account_session=True)["code"]
     names = {cookie["name"] for cookie in usable(cookies)}
     if (
         result["code"] == "VERIFICATION_REQUIRED"
@@ -85,7 +85,7 @@ def main():
         result = probe(config)
     except Exception as error:
         result = {
-            "code": public_error(error)["code"],
+            "code": public_error(error, has_account_session=True)["code"],
             "account_verified": False,
             "media_ready": False,
         }

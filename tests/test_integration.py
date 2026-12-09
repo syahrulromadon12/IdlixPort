@@ -129,7 +129,7 @@ def media_server(tmp_path_factory):
                     self.send_error(503)
                     return
                 self.path = "/10800.ts"
-            if self.path == "/expired.ts":
+            if self.path in {"/expired.ts", "/denied.mp4"}:
                 self.send_error(403)
                 return
             if self.path.startswith("/signed/"):

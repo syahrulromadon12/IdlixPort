@@ -38,11 +38,13 @@ def monitor_parent(parent):
 def main():
     os.umask(0o077)
     lock = None
+    has_account_session = False
     try:
         line = sys.stdin.buffer.readline(MAX_MESSAGE + 1)
         if len(line) > MAX_MESSAGE:
             raise ValueError("Worker input exceeds limit")
         config = json.loads(line)
+        has_account_session = bool(config.get("require_account"))
         lock = FileLock(config["worker_lock"])
         if not lock.acquire():
             raise ValueError("Worker slot already occupied")
@@ -65,7 +67,7 @@ def main():
         emit({"type": "result", "result": result})
         return 0
     except Exception as error:
-        failure = public_error(error)
+        failure = public_error(error, has_account_session=has_account_session)
         error_type = type(error).__name__
         emit({
             "type": "error",
