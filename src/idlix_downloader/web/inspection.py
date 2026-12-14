@@ -3,6 +3,7 @@
 import math
 import re
 import subprocess
+from urllib.error import URLError
 from urllib.parse import urlsplit
 
 from yt_dlp.extractor.generic import GenericIE
@@ -32,7 +33,43 @@ class LimitedFormats:
         return self._limit(super()._extract_mpd_formats_and_subtitles(*args, **kwargs))
 
 
+def _connection_refused(error):
+    seen = set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        if isinstance(error, URLError) and isinstance(error.reason, ConnectionRefusedError):
+            return True
+        if isinstance(error, ConnectionRefusedError):
+            return True
+        error = error.__cause__ or error.__context__
+    return False
+
+
 class WebIdlixIE(LimitedFormats, IdlixIE):
+    def _download_movie_page(self, url, video_id):
+        source = urlsplit(url)
+        legacy = source.scheme == "https" and source.netloc == "z3.idlixku.com"
+        account = getattr(self._downloader, "web_session_evidence", None) is not None
+        try:
+            webpage, response = self._download_webpage_handle(url, video_id)
+        except ExtractorError as error:
+            if not legacy or account or not _connection_refused(error):
+                raise
+            current = source._replace(netloc="z4.idlixku.com", query="", fragment="")
+            webpage, response = self._download_webpage_handle(current.geturl(), video_id)
+
+        destination = urlsplit(response.url)
+        if (
+            legacy
+            and destination.scheme == "https"
+            and destination.netloc == "z4.idlixku.com"
+            and source.path.rstrip("/") == destination.path.rstrip("/")
+        ):
+            if account:
+                raise AppError("SESSION_EXPIRED")
+            return webpage, response.url
+        return webpage, url
+
     def _api_headers(self, endpoint, page_url):
         headers = super()._api_headers(endpoint, page_url)
         source, target = urlsplit(page_url), urlsplit(endpoint)

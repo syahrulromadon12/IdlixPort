@@ -1,8 +1,14 @@
+from types import SimpleNamespace
+from urllib.error import URLError
+
 import pytest
 from yt_dlp import YoutubeDL
+from yt_dlp.networking.exceptions import TransportError
 from yt_dlp.utils import ExtractorError
 
 from idlix_downloader.extractor import IdlixIE
+from idlix_downloader.web.errors import AppError
+from idlix_downloader.web.inspection import WebIdlixIE
 
 PAGE = "https://z2.idlixku.com/movie/synthetic-film-2022"
 
@@ -84,6 +90,98 @@ def test_native_adapter_recognizes_next_movie_page(monkeypatch):
     )
     result = adapter._real_extract(PAGE)
     assert result["title"] == "Synthetic Film"
+
+
+def test_guest_movie_uses_the_verified_redirect_origin(monkeypatch):
+    adapter = WebIdlixIE(YoutubeDL({"quiet": True}))
+    legacy = "https://z3.idlixku.com/movie/fixture"
+    current = "https://z4.idlixku.com/movie/fixture"
+    calls = []
+    monkeypatch.setattr(
+        adapter,
+        "_download_webpage_handle",
+        lambda *_args, **_kwargs: (
+            '<script src="/_next/static/x.js">',
+            SimpleNamespace(url=current),
+        ),
+    )
+
+    def download_json(endpoint, *_args, **kwargs):
+        calls.append(endpoint)
+        assert kwargs["headers"]["Referer"] == current
+        if "/api/movies/" in endpoint:
+            return {"id": "fixture-id", "hasVideo": True}
+        return {"kind": "gate", "verification": {"siteKey": "public-fixture-key"}}
+
+    monkeypatch.setattr(adapter, "_download_json", download_json)
+    with pytest.raises(ExtractorError, match="verifikasi pemutaran di browser"):
+        adapter._real_extract(legacy)
+    assert calls == [
+        "https://z4.idlixku.com/api/movies/fixture",
+        "https://z4.idlixku.com/api/watch/play-info/movie/fixture-id",
+    ]
+
+
+def test_account_movie_redirect_requires_a_session_on_the_new_origin(monkeypatch):
+    downloader = YoutubeDL({"quiet": True})
+    downloader.web_session_evidence = {}
+    adapter = WebIdlixIE(downloader)
+    legacy = "https://z3.idlixku.com/movie/fixture"
+    current = "https://z4.idlixku.com/movie/fixture"
+    monkeypatch.setattr(
+        adapter,
+        "_download_webpage_handle",
+        lambda *_args, **_kwargs: (
+            '<script src="/_next/static/x.js">',
+            SimpleNamespace(url=current),
+        ),
+    )
+    monkeypatch.setattr(
+        adapter, "_download_json", lambda *_args, **_kwargs: pytest.fail("API called")
+    )
+    with pytest.raises(AppError, match="SESSION_EXPIRED"):
+        adapter._real_extract(legacy)
+
+
+@pytest.mark.parametrize(
+    ("network_error", "account", "use_fallback"),
+    [
+        (ConnectionRefusedError, False, True),
+        (ConnectionRefusedError, True, False),
+        (TimeoutError, False, False),
+    ],
+)
+def test_legacy_guest_movie_falls_back_only_when_connection_is_refused(
+    monkeypatch, network_error, account, use_fallback
+):
+    downloader = YoutubeDL({"quiet": True})
+    if account:
+        downloader.web_session_evidence = {}
+    adapter = WebIdlixIE(downloader)
+    legacy = "https://z3.idlixku.com/movie/fixture?private=fixture#play"
+    current = "https://z4.idlixku.com/movie/fixture"
+    calls = []
+
+    def download(url, *_args):
+        calls.append(url)
+        if url == current:
+            return "movie page", SimpleNamespace(url=current)
+        try:
+            try:
+                raise URLError(network_error())
+            except URLError as error:
+                raise TransportError("Fixture network error") from error
+        except TransportError as error:
+            raise ExtractorError("Fixture page unavailable") from error
+
+    monkeypatch.setattr(adapter, "_download_webpage_handle", download)
+    if use_fallback:
+        assert adapter._download_movie_page(legacy, "fixture") == ("movie page", current)
+        assert calls == [legacy, current]
+    else:
+        with pytest.raises(ExtractorError, match="Fixture page unavailable"):
+            adapter._download_movie_page(legacy, "fixture")
+        assert calls == [legacy]
 
 
 def test_rejects_unknown_entitlement(monkeypatch):
@@ -265,6 +363,29 @@ def test_playback_verification_takes_precedence_over_generic_api_error(monkeypat
     assert len(calls) == 1
 
 
+@pytest.mark.parametrize("error", [{}, {"error": "fixture error"}])
+def test_claim_verification_is_reported_without_redeeming(monkeypatch, error):
+    adapter = IdlixIE(YoutubeDL({"quiet": True}))
+    calls = []
+    sleeps = []
+
+    def download_json(endpoint, *_args, **_kwargs):
+        path = endpoint.removeprefix("https://z2.idlixku.com")
+        calls.append(path)
+        if path == "/api/watch/play-info/movie/fixture":
+            return {"kind": "gate", "serverNow": 1000, "unlockAt": 2000, "gateToken": "fixture"}
+        if path == "/api/watch/session/claim":
+            return {**error, "verification": {"siteKey": "public-fixture-key"}}
+        pytest.fail(f"Unexpected request: {path}")
+
+    monkeypatch.setattr(adapter, "_download_json", download_json)
+    monkeypatch.setattr(adapter, "_sleep", lambda delay, *args, **kwargs: sleeps.append(delay))
+    with pytest.raises(ExtractorError, match="verifikasi pemutaran di browser"):
+        adapter._extract_next_video(PAGE, "Synthetic Film", "fixture", "movie")
+    assert sleeps == [1.5]
+    assert calls == ["/api/watch/play-info/movie/fixture", "/api/watch/session/claim"]
+
+
 def test_series_episode_uses_episode_id_and_playback_kind(monkeypatch):
     adapter = IdlixIE(YoutubeDL({"quiet": True}))
     url = "https://z3.idlixku.com/series/sample/season/2/episode/3"
@@ -286,7 +407,6 @@ def test_series_episode_uses_episode_id_and_playback_kind(monkeypatch):
 
 def test_series_catalog_lists_only_playable_episodes(monkeypatch):
     from idlix_downloader.web.engine import inspect_series, series_slug
-    from idlix_downloader.web.inspection import WebIdlixIE
 
     url = "https://z3.idlixku.com/series/sample?play=1"
     monkeypatch.setattr(

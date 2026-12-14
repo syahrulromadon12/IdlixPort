@@ -137,13 +137,12 @@ def test_browser_reader_permission_does_not_leak_exception(monkeypatch, tmp_path
         )
 
 
-def test_verified_cdn_is_exact_and_still_rejects_private_dns(tmp_path, monkeypatch):
+def test_exact_cdn_rule_still_rejects_private_dns(monkeypatch):
     import socket
 
-    from idlix_downloader.web.config import WebConfig
     from idlix_downloader.web.network import NetworkPolicy
 
-    policy = NetworkPolicy(WebConfig(tmp_path).allowed_hosts)
+    policy = NetworkPolicy(("g2.akademivo.website",))
     assert (
         policy.validate("https://g2.akademivo.website/video.m3u8").hostname
         == "g2.akademivo.website"
@@ -267,11 +266,10 @@ def test_browser_database_snapshot_is_memory_only_and_source_scoped(
         "g7.tutoringskills.site",
     ],
 )
-def test_verified_g7_cdn_exact_hosts_are_allowed(tmp_path, host):
-    from idlix_downloader.web.config import WebConfig
+def test_exact_cdn_rules_only_allow_the_configured_host(host):
     from idlix_downloader.web.network import NetworkPolicy
 
-    policy = NetworkPolicy(WebConfig(tmp_path).allowed_hosts)
+    policy = NetworkPolicy((host,))
     assert policy.validate("https://" + host + "/media.m3u8").hostname == host
     for other in ["evil." + host, host + ".attacker.example", "g999.akademivo.website"]:
         with pytest.raises(OSError, match="NETWORK_BLOCKED"):

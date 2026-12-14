@@ -182,7 +182,10 @@ def restricted_handler(policy, pool, budget=None):
                 policy.validate(request.url)
             except (OSError, ValueError) as error:
                 code = str(error)
-                if not code.startswith("NETWORK_BLOCKED_DESTINATION [") and code != "NETWORK_BLOCKED_PORT":
+                if (
+                    not code.startswith("NETWORK_BLOCKED_DESTINATION [")
+                    and code != "NETWORK_BLOCKED_PORT"
+                ):
                     code = "NETWORK_BLOCKED"
                 raise RequestError(code) from error
             try:

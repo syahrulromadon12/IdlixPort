@@ -64,7 +64,7 @@ def test_subtitle_failure_keeps_valid_video(public_route, tmp_path, monkeypatch,
     )
     assert result["partial"]
     assert result["subtitle_error"] == (
-        "NETWORK_BLOCKED" if failure == "private_url" else "SUBTITLE_FAILED"
+        "NETWORK_BLOCKED_DESTINATION" if failure == "private_url" else "SUBTITLE_FAILED"
     )
     assert video.read_bytes() == before and not (output / "film.mkv").exists()
     assert result["artifacts"] == [{"name": "media.mp4", "size_bytes": len(before)}]

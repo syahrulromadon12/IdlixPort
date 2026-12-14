@@ -214,10 +214,16 @@ class IdlixIE(DooplayIE):
             title = f"{series} S{season}E{number}"
             return self._extract_next_video(url, title, str(metadata["id"]), "episode")
         video_id = self._match_id(url).strip("/").rsplit("/", 1)[-1]
-        webpage = self._download_webpage(url, video_id)
-        if "/_next/static/" in webpage and urlsplit(url).path.startswith("/movie/"):
-            return self._extract_next_movie(url, video_id)
+        if urlsplit(url).path.startswith("/movie/"):
+            webpage, page_url = self._download_movie_page(url, video_id)
+            if "/_next/static/" in webpage:
+                return self._extract_next_movie(page_url, video_id)
+        else:
+            webpage = self._download_webpage(url, video_id)
         return self._extract_dooplay_page(url, video_id, webpage)
+
+    def _download_movie_page(self, url, video_id):
+        return self._download_webpage(url, video_id), url
 
     def _api_headers(self, endpoint, page_url):
         return {"Referer": page_url, "Content-Type": "application/json"}
@@ -233,9 +239,9 @@ class IdlixIE(DooplayIE):
         )
         if not isinstance(value, dict):
             raise ExtractorError("Respons API IDLIX tidak didukung.", expected=True)
-        playback_verification = (
-            urlsplit(endpoint).path.startswith("/api/watch/play-info/")
-            and value.get("verification")
+        path = urlsplit(endpoint).path
+        playback_verification = value.get("verification") and (
+            path.startswith("/api/watch/play-info/") or path == "/api/watch/session/claim"
         )
         if value.get("error") and not playback_verification:
             raise ExtractorError(
@@ -258,12 +264,7 @@ class IdlixIE(DooplayIE):
         session = self._api(
             urljoin(url, f"/api/watch/play-info/{kind}/{quote(video_id, safe='')}"), video_id, url
         )
-        if session.get("verification"):
-            raise ExtractorError(
-                "Situs meminta verifikasi pemutaran di browser; adapter belum mendukung alur ini.",
-                expected=True,
-            )
-        if session.get("kind") == "gate":
+        if session.get("kind") == "gate" and not session.get("verification"):
             try:
                 delay = max(0, (session["unlockAt"] - session["serverNow"]) / 1000) + 0.5
             except (KeyError, TypeError) as error:
@@ -278,6 +279,11 @@ class IdlixIE(DooplayIE):
                 video_id,
                 url,
                 body={"gateToken": session["gateToken"]},
+            )
+        if session.get("verification"):
+            raise ExtractorError(
+                "Situs meminta verifikasi pemutaran di browser; adapter belum mendukung alur ini.",
+                expected=True,
             )
         if session.get("kind") != "pentos" or not session.get("claim"):
             raise ExtractorError("Jenis sesi player IDLIX belum didukung.", expected=True)

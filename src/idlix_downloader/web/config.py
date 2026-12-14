@@ -60,6 +60,7 @@ class WebConfig:
     port: int = 8765
     allowed_hosts: tuple[str, ...] = (
         "z3.idlixku.com",
+        "z4.idlixku.com",
         "majorplay.net",
         ".majorplay.net",
         ".aspireheightsacademy.digital",

@@ -14,11 +14,22 @@ from yt_dlp.downloader.external import FFmpegFD
 from yt_dlp.networking import Request
 from yt_dlp.networking.exceptions import RequestError
 
+from idlix_downloader.web.config import WebConfig
 from idlix_downloader.web.engine import media_downloader, run_job
 from idlix_downloader.web.errors import AppError, public_error
 from idlix_downloader.web.events import Events
 from idlix_downloader.web.locking import SlotPool
 from idlix_downloader.web.network import NetworkPolicy, install_transport, restricted_handler
+
+
+def test_default_network_policy_accepts_the_current_idlix_host(tmp_path):
+    policy = NetworkPolicy(WebConfig(tmp_path).allowed_hosts)
+
+    for host in ("z3.idlixku.com", "z4.idlixku.com"):
+        assert policy.validate(f"https://{host}/movie/fixture").hostname == host
+    for host in ("z5.idlixku.com", "extra.z4.idlixku.com", "z4.idlixku.com.example.org"):
+        with pytest.raises(OSError, match="NETWORK_BLOCKED_DESTINATION"):
+            policy.validate(f"https://{host}/movie/fixture")
 
 
 @pytest.fixture
@@ -336,8 +347,6 @@ def test_guarded_native_dash_transfer(public_route, tmp_path):
 
 
 def test_hls_rotation_across_every_verified_g7_host(public_route, tmp_path, monkeypatch):
-    from idlix_downloader.web.config import WebConfig
-
     root, _, _ = public_route
     rules = WebConfig(tmp_path).allowed_hosts
     domains = [rule for rule in rules if rule.startswith(".") and rule != ".majorplay.net"]
