@@ -109,6 +109,7 @@ function updateSourceList() {
   $("inspect-button").textContent = state.inspecting ? "Memeriksa…" : urls.length > 1 ? "Lanjutkan" : "Periksa tautan";
   $("inspect-button").disabled = !state.ready || state.inspecting || state.submitting || !urls.length || urls.length > 20;
   $("source-url").disabled = state.inspecting || state.submitting;
+  updateSessionConnect();
 }
 function sourceChanged() {
   state.draftChanged = true;
@@ -215,9 +216,10 @@ function renderInspection(job) {
         if ($("notice").dataset.owner === "inspection") notice();
       } else {
         const next = sessionState?.profiles.length
-          ? "Jika situs meminta login, buka Akun IDLIX di atas form untuk menyambungkan sesi."
-          : "Jika tautan tetap tidak bisa diperiksa, gunakan sumber lain yang mengizinkan akses tamu.";
-        notice(`IDLIX meminta verifikasi sebelum memberikan pilihan kualitas. Periksa pemutaran di situs IDLIX. ${next}`, "inspection");
+          ? "Jika sudah login di browser, buka Akun IDLIX di atas form untuk menyambungkan akun."
+          : "";
+        const reason = "IDLIX meminta verifikasi untuk tautan ini. Verifikasi saat memutar di browser berlaku untuk sesi browser itu. IdlixPort belum mendukung verifikasi ini dalam mode tanpa akun.";
+        notice([reason, next].filter(Boolean).join(" "), "inspection");
       }
     } else if (job.error) {
       notice([job.error.message, job.error.action].filter(Boolean).join(" "), "inspection");
@@ -228,6 +230,7 @@ function renderInspection(job) {
   if (job.metadata.episodes) {
     $("inspection-status").textContent = "";
     renderSeries(job);
+    updateSessionConnect();
     return;
   }
   const signature = `${job.id}:${JSON.stringify(job.metadata)}`;
@@ -559,13 +562,26 @@ $("cancel-inspection").addEventListener("click", async () => {
 
 let sessionState = null, sessionBusy = false, sessionActionBusy = false, sessionTimer = null, sessionRevision = null;
 const sessionMessages = {
-  disconnected: "Tempel tautan IDLIX sebelum menyambungkan akun.",
   connecting: "Menunggu login. Setelah login di profil pilihan, kembali ke tab ini; sesi diperiksa otomatis hingga dua menit.",
   connected: "Akun diterima sumber dan format media siap dipilih.",
   disconnecting: "Menghentikan pekerjaan terkait sebelum membuang salinan sesi…",
   expired: "Sesi kedaluwarsa atau ditolak. Periksa akses di situs lalu coba lagi.",
   error: "Sesi belum siap. Periksa petunjuk berikut.",
 };
+function sessionSourceUrl() {
+  const episode = !$("series-selection").hidden && $("series-episodes").querySelector("input");
+  return (episode && (selectedEpisodes()[0] || episode.value)) || sourceUrls()[0];
+}
+function updateSessionConnect() {
+  if (sessionState?.state !== "disconnected") return;
+  const url = sessionSourceUrl();
+  const consent = $("session-consent").checked;
+  const profiles = sessionState.profiles.length;
+  $("session-connect").disabled = sessionActionBusy || !profiles || !url || !consent;
+  const message = !profiles ? "" : !url ? "Tempel tautan IDLIX sebelum menyambungkan akun."
+    : !consent ? "Centang izin membaca cookies untuk menyambungkan akun." : "";
+  if ($("session-status").textContent !== message) $("session-status").textContent = message;
+}
 function renderSession(data) {
   const changed = sessionRevision !== null && sessionRevision !== data.revision;
   const stateChanged = sessionState?.state !== data.state;
@@ -581,7 +597,6 @@ function renderSession(data) {
   if (locked) $("session-consent").checked = true;
   $("session-no-profiles").hidden = data.profiles.length > 0;
   $("session-connect").hidden = locked;
-  $("session-connect").disabled = !data.profiles.length || !$("session-consent").checked;
   $("session-disconnect").hidden = !locked;
   $("session-disconnect").disabled = data.state === "disconnecting";
   $("session-retry").hidden = !["error", "expired"].includes(data.state);
@@ -589,7 +604,8 @@ function renderSession(data) {
   const messages = [sessionMessages[data.state]];
   if (data.account_verified && !data.media_ready) messages.push("Akun dikenali; akses media belum siap.");
   if (data.error) messages.push(data.error.message, data.error.action);
-  $("session-status").textContent = messages.filter(Boolean).join(" ");
+  if (locked) $("session-status").textContent = messages.filter(Boolean).join(" ");
+  else updateSessionConnect();
   $("session-manual").hidden = !data.manual_login || !locked || ["connected","disconnecting"].includes(data.state);
   if (data.login_url) $("session-login-link").href = data.login_url;
   if (changed && state.current) {
@@ -636,8 +652,7 @@ async function sessionAction(operation) {
   try {
     const options = {method:operation === "disconnect" ? "DELETE" : "POST"};
     if (operation === "connect") {
-      const seriesEpisode = !$("series-selection").hidden && $("series-episodes").querySelector("input");
-      const url = (seriesEpisode && (selectedEpisodes()[0] || seriesEpisode.value)) || sourceUrls()[0];
+      const url = sessionSourceUrl();
       if (!url) throw new Error("Tempel tautan film IDLIX terlebih dahulu.");
       options.body = {profile_id:$("session-profile").value,url,consent:$("session-consent").checked};
     }
@@ -652,7 +667,7 @@ async function sessionAction(operation) {
     sessionTimer=setTimeout(sessionRefresh,5000);
   }
 }
-$("session-consent").addEventListener("change", () => {$("session-connect").disabled=!$("session-consent").checked || !sessionState?.profiles.length;});
+$("session-consent").addEventListener("change", updateSessionConnect);
 $("session-connect").addEventListener("click", () => sessionAction("connect"));
 $("session-retry").addEventListener("click", () => sessionAction("retry"));
 $("session-disconnect").addEventListener("click", () => sessionAction("disconnect"));
