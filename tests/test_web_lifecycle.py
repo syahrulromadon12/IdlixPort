@@ -10,6 +10,7 @@ from yt_dlp.networking.exceptions import RequestError
 
 pytest.importorskip("pydantic")
 
+from idlix_downloader.web import config as web_config
 from idlix_downloader.web.config import WebConfig
 from idlix_downloader.web.errors import AppError
 from idlix_downloader.web.files import Artifacts, Destinations, open_local
@@ -104,6 +105,39 @@ def artifact(service):
     path.write_bytes(b"fixture")
     repo.finish(job, "completed", result={"artifacts": [{"name": path.name, "size_bytes": 7}]})
     return repo.artifacts_for(job)[0]["id"], path, job
+
+
+def test_new_downloads_use_os_folder_and_legacy_results_stay_accessible(service, tmp_path):
+    ident, legacy_file, _ = artifact(service)
+    new_root = tmp_path / "Downloads" / "IdlixPort"
+    destinations = Destinations(service.repository.root, default_download_dir=new_root)
+    upgraded = Service(
+        service.repository,
+        service.config,
+        destinations,
+        Artifacts(service.repository, destinations),
+    )
+    job_id = upgraded.download(DownloadRequest(inspection_id=inspection(service), policy="best"))
+    job = service.repository.get(job_id)
+    assert destinations.listing() == [{"id": "downloads", "label": "Downloads / IdlixPort"}]
+    assert upgraded.artifacts.output_folder(job) == new_root / job_id
+    assert upgraded.artifacts.locate(ident)[0] == legacy_file
+
+
+@pytest.mark.parametrize("platform", ["darwin", "win32", "linux"])
+def test_system_download_folder(platform, tmp_path, monkeypatch):
+    redirected = tmp_path / "Custom Downloads"
+    monkeypatch.setattr(web_config.sys, "platform", platform)
+    monkeypatch.setattr(web_config.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(web_config, "_windows_downloads", lambda: redirected)
+
+    def xdg(command, **_kwargs):
+        assert command == ["xdg-user-dir", "DOWNLOAD"]
+        return SimpleNamespace(stdout=f"{redirected}\n")
+
+    monkeypatch.setattr(web_config.subprocess, "run", xdg)
+    expected = tmp_path / "Downloads" if platform == "darwin" else redirected
+    assert web_config.default_download_dir() == expected / "IdlixPort"
 
 
 def test_artifacts_reject_symlinks_traversal_and_active_job(service, tmp_path):

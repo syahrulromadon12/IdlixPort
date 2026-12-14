@@ -46,9 +46,12 @@ def open_local(path):
 
 
 class Destinations:
-    def __init__(self, data_dir, extra=()):
-        default = (Path(data_dir) / "downloads").resolve()
-        self.roots = {"default": default}
+    def __init__(self, data_dir, extra=(), *, default_download_dir=None):
+        legacy = (Path(data_dir) / "downloads").resolve()
+        default = (
+            Path(default_download_dir).expanduser().resolve() if default_download_dir else legacy
+        )
+        self.roots = {"downloads": default, "default": legacy}
         for value in extra:
             root = Path(value).expanduser().resolve()
             if root not in self.roots.values():
@@ -63,8 +66,9 @@ class Destinations:
 
     def listing(self):
         return [
-            {"id": key, "label": "Unduhan IdlixPort" if key == "default" else root.name}
+            {"id": key, "label": "Downloads / IdlixPort" if key == "downloads" else root.name}
             for key, root in self.roots.items()
+            if key != "default"
         ]
 
     def check(self, folder_id, estimated_bytes=None):

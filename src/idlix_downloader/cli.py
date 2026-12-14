@@ -147,7 +147,7 @@ def main(argv=None):
             import uvicorn
 
             from .web.app import create_app
-            from .web.config import WebConfig, default_data_dir
+            from .web.config import WebConfig, default_data_dir, default_download_dir
         except ImportError:
             print(
                 "Instal dependensi web: python -m pip install -e '.[web,portable]'", file=sys.stderr
@@ -158,6 +158,7 @@ def main(argv=None):
                 "data_dir": args.data_dir or default_data_dir(),
                 "port": args.port,
                 "download_dirs": tuple(args.download_dir),
+                "default_download_dir": default_download_dir(),
             }
             if args.allow_host:
                 kwargs["allowed_hosts"] = tuple(args.allow_host)

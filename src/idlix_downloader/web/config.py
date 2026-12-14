@@ -1,6 +1,7 @@
 """Operator settings; the browser cannot choose filesystem or transport policy."""
 
 import os
+import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,6 +13,45 @@ def default_data_dir():
     if sys.platform == "win32":
         return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) / "IdlixPort"
     return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "idlixport"
+
+
+def default_download_dir():
+    downloads = Path.home() / "Downloads"
+    if sys.platform == "win32":
+        downloads = _windows_downloads() or downloads
+    elif sys.platform.startswith("linux"):
+        try:
+            result = subprocess.run(
+                ["xdg-user-dir", "DOWNLOAD"], capture_output=True, text=True, check=True, timeout=2
+            )
+            if result.stdout.strip():
+                configured = Path(result.stdout.strip())
+                if configured.is_absolute() and configured != Path.home():
+                    downloads = configured
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return downloads / "IdlixPort"
+
+
+def _windows_downloads():
+    import ctypes
+    import uuid
+
+    folder_id = (ctypes.c_ubyte * 16).from_buffer_copy(
+        uuid.UUID("374DE290-123F-4565-9164-39C4925E467B").bytes_le
+    )
+    path = ctypes.c_wchar_p()
+    shell = ctypes.windll.shell32
+    free = ctypes.windll.ole32.CoTaskMemFree
+    free.argtypes = (ctypes.c_void_p,)
+    free.restype = None
+    try:
+        if shell.SHGetKnownFolderPath(ctypes.byref(folder_id), 0, None, ctypes.byref(path)) == 0:
+            if path.value:
+                return Path(path.value)
+    finally:
+        free(path)
+    return None
 
 
 @dataclass(frozen=True)
@@ -56,6 +96,7 @@ class WebConfig:
     queue_limit: int = 20
     network_slots: int = 4
     download_dirs: tuple[Path, ...] = ()
+    default_download_dir: Path | None = None
 
     def __post_init__(self):
         if not 1 <= self.port <= 65535 or not 1 <= self.queue_limit <= 20:

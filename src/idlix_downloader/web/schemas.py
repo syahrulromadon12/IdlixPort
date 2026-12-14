@@ -34,7 +34,7 @@ class DownloadRequest(SubtitleOptions):
     inspection_id: str = Field(pattern=r"^[a-f0-9]{32}$")
     choice_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{24}$")
     policy: Literal["choice", "best", "max_1080"] = "choice"
-    folder_id: str = Field(default="default", pattern=r"^(default|[a-f0-9]{16})$")
+    folder_id: str = Field(default="default", pattern=r"^(downloads|default|[a-f0-9]{16})$")
 
     @model_validator(mode="after")
     def matching_policy(self):
@@ -51,7 +51,7 @@ class ConnectRequest(InspectionRequest):
 class BatchRequest(SubtitleOptions):
     urls: list[str] = Field(min_length=1, max_length=20)
     policy: Literal["best", "max_1080"] = "max_1080"
-    folder_id: str = Field(default="default", pattern=r"^(default|[a-f0-9]{16})$")
+    folder_id: str = Field(default="default", pattern=r"^(downloads|default|[a-f0-9]{16})$")
 
     @field_validator("urls")
     @classmethod

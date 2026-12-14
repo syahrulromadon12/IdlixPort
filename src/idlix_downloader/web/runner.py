@@ -21,7 +21,9 @@ INSPECTION_TIMEOUT = 120
 class Runner:
     def __init__(self, repository, config):
         self.repository, self.config = repository, config
-        self.destinations = Destinations(repository.root, config.download_dirs)
+        self.destinations = Destinations(
+            repository.root, config.download_dirs, default_download_dir=config.default_download_dir
+        )
         self.artifacts = Artifacts(repository, self.destinations)
         self.lock = FileLock(repository.root / "instance.lock")
         self.stopped = threading.Event()

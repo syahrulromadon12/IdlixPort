@@ -253,7 +253,7 @@ function observeCompletions(jobs) {
   const observed = new Map();
   for (const job of jobs.filter((item) => item.kind === "download")) {
     const old = libraryState.observed.get(job.id);
-    if (job.state === "completed" && (old && old !== "completed" || clientDownloads.has(job.id))) completed.push(job);
+    if (job.state === "completed" && old && old !== "completed") completed.push(job);
     observed.set(job.id, job.state);
   }
   libraryState.observed = observed;

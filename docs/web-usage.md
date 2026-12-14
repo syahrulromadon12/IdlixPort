@@ -23,7 +23,7 @@ Jika inspeksi kedaluwarsa setelah sepuluh menit, pilih **Periksa ulang**. Pekerj
 
 ## Folder dan host yang disetujui
 
-Default hasil berada di subfolder `downloads` pada direktori data aplikasi: macOS `~/Library/Application Support/IdlixPort`, Windows `%LOCALAPPDATA%/IdlixPort`, Linux `$XDG_DATA_HOME/idlixport` atau `~/.local/share/idlixport`. Setiap pekerjaan memiliki direktori tersendiri. Folder lain dapat didaftarkan operator saat startup:
+Hasil baru tersimpan di subfolder `IdlixPort` dalam folder Downloads pengguna. Windows mengikuti folder Downloads yang terdaftar di sistem. Linux mengikuti folder unduhan XDG jika tersedia. Lokasi cadangan adalah `~/Downloads/IdlixPort`. Setiap pekerjaan memiliki direktori tersendiri. Riwayat tetap bisa membuka hasil lama dari direktori data aplikasi. Gunakan **Simpan salinan** di Riwayat jika memang ingin menyalin file lewat browser. Folder lain dapat didaftarkan saat startup:
 
 ```bash
 idlixport web --download-dir "$HOME/Movies/IdlixPort"

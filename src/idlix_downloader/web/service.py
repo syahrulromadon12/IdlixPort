@@ -71,13 +71,14 @@ class Service:
             raise AppError("UNKNOWN_RESOLUTION")
         effective = max(possible, key=lambda choice: choice["quality_class"])
         estimated = metadata.get("estimates", {}).get(effective["choice_id"])
-        self.destinations.check(request.folder_id, estimated)
+        folder_id = request.folder_id if "folder_id" in request.model_fields_set else "downloads"
+        self.destinations.check(folder_id, estimated)
         payload = {
             "url": inspection["payload"]["url"],
             "choice": selected,
             "policy": request.policy,
             "inspection_id": request.inspection_id,
-            "folder_id": request.folder_id,
+            "folder_id": folder_id,
             "estimated_bytes": estimated,
             "title": metadata.get("title", "Film"),
             "subtitle_mode": request.subtitle_mode,
@@ -241,7 +242,8 @@ class Service:
                 NetworkPolicy(self.config.allowed_hosts).validate(url)
             except (OSError, ValueError) as error:
                 raise AppError("NETWORK_BLOCKED") from error
-        self.destinations.check(request.folder_id)
+        folder_id = request.folder_id if "folder_id" in request.model_fields_set else "downloads"
+        self.destinations.check(folder_id)
         with ExitStack() as stack:
             payloads = []
             for index, url in enumerate(request.urls):
@@ -262,7 +264,7 @@ class Service:
                         "url": url,
                         "title": f"Film {index + 1}",
                         "policy": request.policy,
-                        "folder_id": request.folder_id,
+                        "folder_id": folder_id,
                         "subtitle_mode": request.subtitle_mode,
                         "subtitle_language": request.subtitle_language,
                         **context,

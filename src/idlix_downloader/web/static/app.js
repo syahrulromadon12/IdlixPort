@@ -11,7 +11,7 @@ const state = {
   polling: false, failures: 0, lastRequest: "", requestKey: "",
   draftChanged: false, preparedUrls: null,
   focusInspection: false,
-  folder: safeStore.get("idlixport.folder") || "default",
+  folder: safeStore.get("idlixport.folder") || "downloads",
 };
 const active = (job) => ["queued", "running", "cancelling", "pausing"].includes(job.state);
 const phases = { extracting: "Memeriksa sumber", waiting_source: "Menunggu sumber", downloading: "Mengunduh", merging: "Menggabungkan video dan audio", validating: "Memeriksa hasil", subtitles: "Menyiapkan subtitle" };
@@ -398,24 +398,10 @@ function jobCard(job) {
       const sub=job.subtitle_status;
       const language = sub?.language === "id" ? "Indonesia" : sub?.language === "en" ? "Inggris" : sub?.language;
       if (sub) card.append(element("p","field-hint",sub.failed ? "Video tersedia; subtitle belum selesai." : sub.mode==="embed" ? `Subtitle ${language} disertakan dalam video.` : sub.mode==="separate" ? `Subtitle ${language} disimpan terpisah.` : "Tanpa subtitle."));
-      const copy = element("a", "copy-link client-download", "Simpan ke Downloads"); copy.href = `/api/artifacts/${file.id}/file`; copy.download = ""; card.append(copy);
+      const copy = element("a", "copy-link", "Simpan salinan"); copy.href = `/api/artifacts/${file.id}/file`; copy.download = ""; card.append(copy);
     } else { card.append(element("p", "field-hint", "File sudah dipindahkan atau tidak tersedia.")); }
   }
   return card;
-}
-const clientDownloads = new Set();
-
-async function sendCompletedDownloads(jobs) {
-  for (const id of [...clientDownloads]) {
-    const job = jobs.find((item) => item.id === id) || await api(`/api/jobs/${id}`);
-    if (active(job) || job.state === "paused") continue;
-    clientDownloads.delete(job.id);
-    if (job.state !== "completed") continue;
-    const file = job.files?.find((entry) => entry.available && !entry.name.endsWith(".srt"));
-    if (!file) continue;
-    const link = document.createElement("a"); link.href = `/api/artifacts/${file.id}/file`; link.download = "";
-    document.body.append(link); link.click(); link.remove();
-  }
 }
 function schedule(busy = false) {
   clearTimeout(state.timer);
@@ -432,7 +418,6 @@ async function refresh() {
     const data = await api("/api/jobs");
     connection(true); state.failures = 0;
     observeCompletions(data.jobs);
-    await sendCompletedDownloads(data.jobs);
     await loadLibrary("downloads", true);
     updateSelection();
     busy = data.jobs.some(active);
@@ -540,7 +525,7 @@ $("download-button").addEventListener("click", async () => {
   if (state.lastRequest !== serialized) { state.lastRequest = serialized; state.requestKey = crypto.randomUUID(); }
   try {
     const result = await api("/api/jobs", { method: "POST", body: payload, key: state.requestKey });
-    clientDownloads.add(result.id);
+    if (!libraryState.observed.has(result.id)) libraryState.observed.set(result.id, "queued");
     step(3); await refresh();
     setView("downloads");
   } catch (error) { notice(errorMessage(error)); }

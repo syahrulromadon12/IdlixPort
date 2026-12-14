@@ -74,6 +74,8 @@ try {
   await evaluate(`(() => {const folder=document.querySelector('#folder');folder.value=[...folder.options].find(o=>o.textContent==='chosen-folder').value;folder.dispatchEvent(new Event('change',{bubbles:true}));})()`);
   await click('#download-button');
   await until(() => evaluate(`!!document.querySelector('.job.running progress')`), 'Progress not rendered');
+  await until(() => evaluate(`!document.querySelector('#completion').hidden`), 'Completion notice missing');
+  assert.deepEqual(await readdir(downloadDir), [], 'A browser copy was saved automatically');
   await command('Page.reload', { ignoreCache: true });
   await until(() => evaluate(`state.ready`), 'Reload did not connect');
   await until(async () => (await (await fetch(`${base}/api/history`)).json()).jobs.some(job=>job.state==='completed'), 'Download did not survive reload');
