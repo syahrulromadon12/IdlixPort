@@ -150,7 +150,8 @@ class Service:
                 self.sessions.binding(
                     payload["url"], expected="current" if payload.get("session_ref") else None
                 )
-                if self.sessions else nullcontext({})
+                if self.sessions
+                else nullcontext({})
             )
             with binding as context:
                 if payload.get("session_ref") and not context.get("session_ref"):

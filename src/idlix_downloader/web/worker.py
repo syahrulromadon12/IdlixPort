@@ -14,11 +14,23 @@ from .files import ensure_space
 from .locking import FileLock
 
 MAX_MESSAGE = 65536
-ERROR_TYPES = frozenset({
-    "AssertionError", "DownloadError", "FileNotFoundError", "HTTPError",
-    "IncompleteRead", "IndexError", "KeyError", "OSError", "RequestError",
-    "RuntimeError", "TimeoutError", "TypeError", "ValueError",
-})
+ERROR_TYPES = frozenset(
+    {
+        "AssertionError",
+        "DownloadError",
+        "FileNotFoundError",
+        "HTTPError",
+        "IncompleteRead",
+        "IndexError",
+        "KeyError",
+        "OSError",
+        "RequestError",
+        "RuntimeError",
+        "TimeoutError",
+        "TypeError",
+        "ValueError",
+    }
+)
 
 
 def emit(data):
@@ -69,12 +81,14 @@ def main():
     except Exception as error:
         failure = public_error(error, has_account_session=has_account_session)
         error_type = type(error).__name__
-        emit({
-            "type": "error",
-            "code": failure["code"],
-            "blocked_host": failure.get("blocked_host"),
-            "exception_type": error_type if error_type in ERROR_TYPES else "UnknownError",
-        })
+        emit(
+            {
+                "type": "error",
+                "code": failure["code"],
+                "blocked_host": failure.get("blocked_host"),
+                "exception_type": error_type if error_type in ERROR_TYPES else "UnknownError",
+            }
+        )
         return 1
     finally:
         if lock:

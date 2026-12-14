@@ -1,69 +1,20 @@
-// Optional browser acceptance using Node's built-in CDP WebSocket, no npm runtime.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, readdir, rm, mkdir, writeFile, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
 
-const [base, viewport = 'desktop', artifacts = join(tmpdir(), 'idlixport-browser-artifacts')] = process.argv.slice(2);
-const chromeBin = process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const profile = await mkdtemp(join(tmpdir(), 'idlixport-browser-'));
-await mkdir(artifacts, { recursive: true });
-const downloadDir = join(profile, 'downloads'); await mkdir(downloadDir);
-const chrome = spawn(chromeBin, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-component-update', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
-let chromeErrors = ''; chrome.stderr.on('data', (data) => { chromeErrors = (chromeErrors + data.toString()).slice(-3000); });
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-async function until(check, message, timeout = 20000) {
-  const end = Date.now() + timeout;
-  while (Date.now() < end) { try { const result = await check(); if (result) return result; } catch (error) { if (error.message.includes("SyntaxError")) throw error; } await sleep(500); }
-  try { console.error('Browser diagnostic', await evaluate(`JSON.stringify({connection:document.querySelector('#connection')?.textContent,cards:[...document.querySelectorAll('#jobs .job')].map(e=>({id:e.dataset.jobId,state:e.className}))})`)); } catch {}
-  throw new Error(message);
-}
-let socket;
-const pending = new Map(), handlers = new Map(), runtimeErrors = [], interceptionErrors = [];
-let nextId = 1;
-async function command(method, params = {}) {
-  const id = nextId++;
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { pending.delete(id); reject(new Error(`CDP timeout: ${method}`)); }, 15000);
-    pending.set(id, { resolve: (result) => { clearTimeout(timer); resolve(result); }, reject: (error) => { clearTimeout(timer); reject(error); } });
-    socket.send(JSON.stringify({ id, method, params }));
-  });
-}
-async function evaluate(expression) {
-  const value = await command('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true, userGesture: true });
-  if (value.exceptionDetails) throw new Error(value.exceptionDetails.exception?.description || value.exceptionDetails.text);
-  return value.result.value;
-}
-async function click(selector) {
-  const point = await evaluate(`(() => {const e=document.querySelector(${JSON.stringify(selector)});if(!e)throw Error('missing element: '+${JSON.stringify(selector)});for(let p=e.parentElement;p;p=p.parentElement)if(p.tagName==='DETAILS'&&e!==p.querySelector(':scope > summary'))p.open=true;e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();if(!r.width||!r.height)throw Error('hidden element: '+${JSON.stringify(selector)});return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
-  await command('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...point });
-  await command('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...point });
-}
+import { browserArtifacts, sleep, startBrowser } from './chrome-session.mjs';
+
+const [base, viewport = 'desktop', artifacts = browserArtifacts, caption] = process.argv.slice(2);
+const { command, evaluate, click, until, close, deviceMetrics, runtimeErrors } = await startBrowser({
+  viewport,
+  artifacts,
+});
+
 try {
-  const port = await until(async () => Number((await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]), `Chrome failed to start: ${chromeErrors}`);
-  const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
-  socket = new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => { socket.addEventListener('open', resolve, { once: true }); socket.addEventListener('error', reject, { once: true }); });
-  socket.addEventListener('message', (event) => {
-    const data = JSON.parse(event.data);
-    if (data.id) {
-      const callback = pending.get(data.id); pending.delete(data.id);
-      if (callback) data.error ? callback.reject(new Error(data.error.message)) : callback.resolve(data.result);
-    } else if (handlers.has(data.method)) handlers.get(data.method)(data.params);
-  });
-  handlers.set('Runtime.exceptionThrown', (data) => runtimeErrors.push(data.exceptionDetails.text));
-  await command('Runtime.enable'); await command('Page.enable'); await command('Network.enable');
-  const width = viewport === 'mobile' ? 390 : 1440, height = viewport === 'mobile' ? 844 : 1000;
-  await command('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: viewport === 'mobile' });
-  await command('Emulation.setTimezoneOverride', { timezoneId: 'Asia/Jakarta' });
-  await command('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloadDir });
   await command('Page.navigate', { url: base });
   await until(() => evaluate(`document.querySelector('#connection')?.classList.contains('online')`), 'UI did not connect');
   assert.equal(await evaluate(`document.querySelector('#inspect-button').disabled`), true);
 
-  const caption=process.argv[5];
   const source='http://source.example/master.m3u8';
   async function setValue(selector,value) {
     await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.value=${JSON.stringify(value)};e.dispatchEvent(new Event(e.tagName==='TEXTAREA'?'input':'change',{bubbles:true}));})()`);
@@ -106,12 +57,12 @@ try {
   assert.equal(await evaluate(`document.querySelector('#batch-panel').hidden`), false);
   assert.equal(await evaluate(`state.preparedUrls.length`), 2);
   for (const checkWidth of [320, 768, 1024]) {
-    await command('Emulation.setDeviceMetricsOverride', {width:checkWidth,height,deviceScaleFactor:1,mobile:viewport==='mobile'});
+    await command('Emulation.setDeviceMetricsOverride', { ...deviceMetrics, width: checkWidth });
     assert.equal(await evaluate(`document.documentElement.scrollWidth<=innerWidth`), true);
     assert.equal(await evaluate(`document.querySelector('#batch-submit').getBoundingClientRect().height>=44`), true);
     assert.equal(await evaluate(`getComputedStyle(document.querySelector('.rail')).display==='none'`), false);
   }
-  await command('Emulation.setDeviceMetricsOverride', {width,height,deviceScaleFactor:1,mobile:viewport==='mobile'});
+  await command('Emulation.setDeviceMetricsOverride', deviceMetrics);
   await setValue('#source-url', '');
   assert.equal(await evaluate(`document.querySelector('#batch-panel').hidden`), true);
   async function freshInspection() {
@@ -192,8 +143,5 @@ try {
   assert.deepEqual(runtimeErrors,[]);
   console.log(JSON.stringify({viewport,p5_flow:'passed',unified_input:'passed',episode_selection:'passed',limits:'passed',responsive:'passed',default_id:'passed',separate:'passed',partial_continue:'passed',subtitle_retry:'passed',batch:'passed',batch_cancel:'passed',reload:'passed'}));
 } finally {
-  try { if (socket?.readyState === WebSocket.OPEN) await command('Browser.close'); } catch { /* Browser may close before acknowledgement. */ }
-  socket?.close();
-  if (chrome.exitCode === null) chrome.kill('SIGTERM');
-  await sleep(300); await rm(profile, { recursive: true, force: true });
+  await close();
 }

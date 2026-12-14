@@ -192,8 +192,10 @@ class Runner:
             while True:
                 current = self.repository.get(job["id"])
                 if (
-                    self.stopped.is_set() or current["cancel_requested"]
-                    or current["state"] == "pausing" or overflow.is_set()
+                    self.stopped.is_set()
+                    or current["cancel_requested"]
+                    or current["state"] == "pausing"
+                    or overflow.is_set()
                 ):
                     raise AppError("WORKER_FAILED")
                 if time.monotonic() - started > (
