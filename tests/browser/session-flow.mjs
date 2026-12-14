@@ -96,7 +96,7 @@ try {
     renderInspection(completed);
     return {message, selectionHidden, warningCleared: warning.hidden};
   })()`);
-  assert.match(blockedGuest.message, /berlaku untuk sesi browser itu/);
+  assert.match(blockedGuest.message, /Unduhan tanpa akun untuk tautan yang memerlukan verifikasi IDLIX masih dalam pengembangan/);
   assert.match(blockedGuest.message, /Jika sudah login di browser, buka Akun IDLIX/);
   assert.equal(blockedGuest.selectionHidden, true);
   assert.equal(blockedGuest.warningCleared, true);

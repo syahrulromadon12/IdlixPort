@@ -218,7 +218,7 @@ function renderInspection(job) {
         const next = sessionState?.profiles.length
           ? "Jika sudah login di browser, buka Akun IDLIX di atas form untuk menyambungkan akun."
           : "";
-        const reason = "IDLIX meminta verifikasi untuk tautan ini. Verifikasi saat memutar di browser berlaku untuk sesi browser itu. IdlixPort belum mendukung verifikasi ini dalam mode tanpa akun.";
+        const reason = "Unduhan tanpa akun untuk tautan yang memerlukan verifikasi IDLIX masih dalam pengembangan.";
         notice([reason, next].filter(Boolean).join(" "), "inspection");
       }
     } else if (job.error) {
