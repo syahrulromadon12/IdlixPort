@@ -114,7 +114,7 @@ class DooplayIE(InfoExtractor):
 class IdlixIE(DooplayIE):
     IE_NAME = "idlix"
 
-    def _probe_dimensions(self, item, video_id, page_url):
+    def _probe_hls_streams(self, item, video_id, page_url):
         """Baca maksimal 256 KiB dari satu segmen/init untuk metadata frame."""
         ffmpeg = FFmpegPostProcessor(self._downloader)
         if not ffmpeg.available:
@@ -152,17 +152,32 @@ class IdlixIE(DooplayIE):
         try:
             with self._downloader.urlopen(Request(target, headers=headers)) as response:
                 sample = response.read(262144)
+            restricted = self._downloader.params.get("_idlixport_local_media")
+            input_args = (
+                [
+                    "-protocol_whitelist",
+                    "pipe",
+                    "-format_whitelist",
+                    "mov,matroska,webm,mpegts,aac,mp3,ogg,flac",
+                ]
+                if restricted
+                else []
+            )
             result = subprocess.run(
-                [ffmpeg.executable, "-hide_banner", "-i", "pipe:0"],
+                [ffmpeg.executable, "-hide_banner", *input_args, "-i", "pipe:0"],
                 input=sample,
                 capture_output=True,
                 timeout=15,
             )
         except (OSError, subprocess.TimeoutExpired) as error:
             raise ExtractorError("Pemeriksaan dimensi video gagal.", expected=True) from error
+        return result.stderr.decode(errors="replace")
+
+    def _probe_dimensions(self, item, video_id, page_url):
+        streams = self._probe_hls_streams(item, video_id, page_url)
         match = re.search(
             r"Video:[^\r\n]*?[, ](\d{2,5})x(\d{2,5})(?=[ ,\[])",
-            result.stderr.decode(errors="replace"),
+            streams,
         )
         if not match:
             raise ExtractorError(
@@ -174,15 +189,47 @@ class IdlixIE(DooplayIE):
         # Film sinema dapat terpotong vertikal; lebar tetap menentukan kelas akses.
         item["session_required_height"] = max(item["height"], (item["width"] * 9 + 15) // 16)
 
+    def series_catalog(self, url, slug, season=None):
+        endpoint = f"/api/series/{quote(slug, safe='')}"
+        if season is not None:
+            endpoint += f"/season/{season}"
+        return self._api(urljoin(url, endpoint), slug, url)
+
     def _real_extract(self, url):
+        episode = re.fullmatch(r"/series/([\w-]+)/season/(\d+)/episode/(\d+)/?", urlsplit(url).path)
+        if episode:
+            slug, season, number = episode.groups()
+            catalog = self.series_catalog(url, slug, season)
+            metadata = next(
+                (
+                    item
+                    for item in (catalog.get("season") or {}).get("episodes", [])
+                    if item.get("episodeNumber") == int(number) and item.get("hasVideo")
+                ),
+                None,
+            )
+            if not metadata or not metadata.get("id"):
+                raise ExtractorError("Episode belum tersedia untuk diputar.", expected=True)
+            series = (catalog.get("series") or {}).get("title") or slug
+            title = f"{series} S{season}E{number}"
+            return self._extract_next_video(url, title, str(metadata["id"]), "episode")
         video_id = self._match_id(url).strip("/").rsplit("/", 1)[-1]
-        webpage = self._download_webpage(url, video_id)
-        if "/_next/static/" in webpage and urlsplit(url).path.startswith("/movie/"):
-            return self._extract_next_movie(url, video_id)
+        if urlsplit(url).path.startswith("/movie/"):
+            webpage, page_url = self._download_movie_page(url, video_id)
+            if "/_next/static/" in webpage:
+                return self._extract_next_movie(page_url, video_id)
+        else:
+            webpage = self._download_webpage(url, video_id)
         return self._extract_dooplay_page(url, video_id, webpage)
 
+    def _download_movie_page(self, url, video_id):
+        return self._download_webpage(url, video_id), url
+
+    def _api_headers(self, endpoint, page_url):
+        return {"Referer": page_url, "Content-Type": "application/json"}
+
     def _api(self, endpoint, video_id, page_url, *, body=None):
-        headers = {"Referer": page_url, "Content-Type": "application/json"}
+        headers = self._api_headers(endpoint, page_url)
         value = self._download_json(
             endpoint,
             video_id,
@@ -192,7 +239,11 @@ class IdlixIE(DooplayIE):
         )
         if not isinstance(value, dict):
             raise ExtractorError("Respons API IDLIX tidak didukung.", expected=True)
-        if value.get("error"):
+        path = urlsplit(endpoint).path
+        playback_verification = value.get("verification") and (
+            path.startswith("/api/watch/play-info/") or path == "/api/watch/session/claim"
+        )
+        if value.get("error") and not playback_verification:
             raise ExtractorError(
                 "API IDLIX menolak sesi. Periksa akses akun, masa berlaku cookies, "
                 "atau buka player di browser jika situs meminta verifikasi.",
@@ -207,10 +258,13 @@ class IdlixIE(DooplayIE):
             raise ExtractorError(
                 "Film ini tidak menyediakan video yang dapat diputar.", expected=True
             )
+        return self._extract_next_video(url, metadata.get("title") or slug, video_id, "movie")
+
+    def _extract_next_video(self, url, title, video_id, kind):
         session = self._api(
-            urljoin(url, f"/api/watch/play-info/movie/{quote(video_id)}"), video_id, url
+            urljoin(url, f"/api/watch/play-info/{kind}/{quote(video_id, safe='')}"), video_id, url
         )
-        if session.get("kind") == "gate":
+        if session.get("kind") == "gate" and not session.get("verification"):
             try:
                 delay = max(0, (session["unlockAt"] - session["serverNow"]) / 1000) + 0.5
             except (KeyError, TypeError) as error:
@@ -226,12 +280,37 @@ class IdlixIE(DooplayIE):
                 url,
                 body={"gateToken": session["gateToken"]},
             )
+        if session.get("verification"):
+            raise ExtractorError(
+                "Situs meminta verifikasi pemutaran di browser; adapter belum mendukung alur ini.",
+                expected=True,
+            )
         if session.get("kind") != "pentos" or not session.get("claim"):
             raise ExtractorError("Jenis sesi player IDLIX belum didukung.", expected=True)
-        redeem_url = player_url(session.get("redeemUrl"), url)
-        host = (urlsplit(redeem_url).hostname or "").lower()
-        if urlsplit(redeem_url).scheme != "https" or not (
-            host == "majorplay.net" or host.endswith(".majorplay.net")
+        redeem_value = session.get("redeemUrl")
+        if isinstance(redeem_value, str):
+            redeem_value = unescape(redeem_value).strip()
+            relative = urlsplit(redeem_value)
+            # Current IDLIX returns this route relative to its API base, not
+            # the page root. Keep other absolute/relative provider URLs intact.
+            if (
+                not relative.scheme
+                and not relative.netloc
+                and relative.path == "/watch/session/redeem"
+            ):
+                redeem_value = "/api" + redeem_value
+        redeem_url = player_url(redeem_value, url)
+        redeem_parts = urlsplit(redeem_url)
+        host = (redeem_parts.hostname or "").lower()
+        same_origin = (
+            redeem_parts.scheme == urlsplit(url).scheme
+            and redeem_parts.netloc == urlsplit(url).netloc
+        )
+        if (
+            redeem_parts.scheme != "https"
+            or redeem_parts.username is not None
+            or redeem_parts.password is not None
+            or not (same_origin or host == "majorplay.net" or host.endswith(".majorplay.net"))
         ):
             raise ExtractorError("Provider sesi berubah; adapter perlu diperbarui.", expected=True)
         stream = self._api(
@@ -285,7 +364,7 @@ class IdlixIE(DooplayIE):
             )
         return {
             "id": video_id,
-            "title": metadata.get("title") or slug,
+            "title": title,
             "formats": formats,
             "subtitles": subtitles,
             "duration": session.get("durationSec"),
