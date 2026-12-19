@@ -289,3 +289,20 @@ def test_second_cli_instance_reports_conflict_without_startup_traceback(tmp_path
         assert "Traceback" not in captured.err
     finally:
         lock.release()
+
+
+def test_queued_episode_uses_changed_browser_profile(session_environment):
+    manager, _, _, profile = session_environment
+    profile.cookie_file.write_text("member")
+    manager.connect(profile.id, URL, True)
+    wait_state(manager, {"connected"})
+    reference = manager.reference
+    assert manager.worker_credentials(reference)["cookies"][0]["value"] == COOKIE_SECRET
+    profile.cookie_file.write_text("updated-session")
+    assert manager.worker_credentials(reference) == {
+        "browser": "chrome",
+        "profile": str(profile.path),
+    }
+    manager.disconnect()
+    with pytest.raises(AppError, match="SESSION_EXPIRED"):
+        manager.worker_credentials(reference)

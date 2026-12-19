@@ -47,6 +47,34 @@ def monitor_parent(parent):
         time.sleep(0.25)
 
 
+def run_with_session(config, events):
+    if not config.get("require_account"):
+        return run_job(config, events)
+
+    from .browser_worker import read_cookies, wait_for_login
+    from .session_cookies import usable
+
+    config["cookies"] = read_cookies(config)
+    if not config.get("renew_profile_id") or config.get("reuse_video"):
+        return run_job(config, events)
+
+    names = {cookie["name"] for cookie in usable(config["cookies"])}
+    if "refresh_token" not in names:
+        return run_job(config, events)
+    if "access_token" in names:
+        try:
+            return run_job(config, events)
+        except Exception as error:
+            if events.transfer_started:
+                raise
+            if public_error(error, has_account_session=True)["code"] != "SESSION_EXPIRED":
+                raise
+
+    wait_for_login(config, events)
+    events.session_expired = False
+    return run_job(config, events)
+
+
 def main():
     os.umask(0o077)
     lock = None
@@ -75,7 +103,7 @@ def main():
                 ensure_space(config["output"])
             emit(event)
 
-        result = run_job(config, Events(checked_emit))
+        result = run_with_session(config, Events(checked_emit))
         emit({"type": "result", "result": result})
         return 0
     except Exception as error:

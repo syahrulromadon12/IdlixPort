@@ -151,7 +151,7 @@ class Runner:
             if reference:
                 if self.sessions is None:
                     raise AppError("SESSION_EXPIRED")
-                config["cookies"] = self.sessions.credentials(reference)
+                config.update(self.sessions.worker_credentials(reference))
                 config["require_account"] = True
             if job["payload"].get("retry_of"):
                 previous = self.repository.get(job["payload"]["retry_of"])

@@ -4,12 +4,14 @@ import json
 import os
 import sys
 import threading
+import time
 from urllib.parse import urlsplit
 
 from yt_dlp.cookies import extract_cookies_from_browser
 
+from .browser_profiles import discover_profiles
 from .browser_storage import memory_cookie_reader
-from .engine import media_downloader
+from .engine import inspect_series, media_downloader, series_slug
 from .errors import AppError, public_error
 from .events import Events
 from .inspection import normalize_dimensions
@@ -25,7 +27,7 @@ class SilentLogger:
     info = warning = error = debug
 
 
-def probe(config):
+def read_cookies(config):
     host = urlsplit(config["payload"]["url"]).hostname
     cookies = config.get("cookies", [])
     if config.get("browser"):
@@ -39,6 +41,40 @@ def probe(config):
             raise AppError("COOKIE_PERMISSION") from error
         except Exception as error:
             raise AppError("COOKIE_UNAVAILABLE") from error
+    return cookies
+
+
+def wait_for_login(config, events):
+    profile = discover_profiles().get(config["renew_profile_id"])
+    if profile is None:
+        raise AppError("BROWSER_UNAVAILABLE")
+    host = urlsplit(config["payload"]["url"]).hostname
+    previous = {c["value"] for c in config["cookies"] if c["name"] == "access_token"}
+    source = {
+        "payload": config["payload"],
+        "browser": profile.browser,
+        "profile": str(profile.cookie_file if profile.browser == "safari" else profile.path),
+    }
+    deadline = time.monotonic() + (600 if config["kind"] == "download" else 45)
+    fingerprint = None
+    events.phase("waiting_login")
+    while time.monotonic() < deadline:
+        current = profile.fingerprint(host)
+        if current != fingerprint:
+            fingerprint = current
+            cookies = read_cookies(source)
+            if any(
+                c["name"] == "access_token" and c["value"] and c["value"] not in previous
+                for c in usable(cookies)
+            ):
+                config["cookies"] = cookies
+                return
+        time.sleep(5)
+    raise AppError("SESSION_TIMEOUT")
+
+
+def probe(config):
+    cookies = read_cookies(config)
     config["cookies"] = cookies
     evidence = {}
     result = {"cookies": cookies, "account_verified": False, "media_ready": False, "code": None}
@@ -49,8 +85,16 @@ def probe(config):
             config, Path(config["output"]), Events(lambda event: None)
         ) as downloader:
             downloader.web_session_evidence = evidence
-            info = downloader.extract_info(config["payload"]["url"], download=False)
-            normalize_dimensions(info, downloader, config["payload"]["url"])
+            url = config["payload"]["url"]
+            slug = series_slug(url)
+            if slug:
+                catalog = inspect_series(downloader, url, slug)
+                if not catalog["episodes"]:
+                    raise AppError("SOURCE_UNAVAILABLE")
+                first = catalog["episodes"][0]
+                url = f"{catalog['series_url']}/season/{first['season']}/episode/{first['episode']}"
+            info = downloader.extract_info(url, download=False)
+            normalize_dimensions(info, downloader, url)
             result["media_ready"] = any(choice["audio_available"] for choice in choices(info))
             result["max_height"] = info.get("session_max_height")
     except Exception as error:

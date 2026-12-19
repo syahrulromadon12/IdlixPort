@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, quote, urlencode, urljoin, urlsplit
 
 from yt_dlp.extractor.common import InfoExtractor
 from yt_dlp.networking import Request
+from yt_dlp.networking.exceptions import HTTPError
 from yt_dlp.postprocessor.ffmpeg import FFmpegPostProcessor
 from yt_dlp.utils import ExtractorError, smuggle_url, update_url_query
 
@@ -230,20 +231,46 @@ class IdlixIE(DooplayIE):
 
     def _api(self, endpoint, video_id, page_url, *, body=None):
         headers = self._api_headers(endpoint, page_url)
-        value = self._download_json(
-            endpoint,
-            video_id,
-            data=json.dumps(body).encode() if body is not None else None,
-            headers=headers,
-            expected_status=(400, 401, 403, 409, 422, 429),
-        )
+
+        def accept_error(code):
+            nonlocal status
+            status = code
+            return code in (400, 401, 403, 409, 422)
+
+        for attempt in range(2):
+            status = 200
+            try:
+                value = self._download_json(
+                    endpoint,
+                    video_id,
+                    data=json.dumps(body).encode() if body is not None else None,
+                    headers=headers,
+                    expected_status=accept_error,
+                )
+                break
+            except ExtractorError as error:
+                cause = error.cause
+                if (
+                    attempt
+                    or body is not None
+                    or not isinstance(cause, HTTPError)
+                    or cause.status != 429
+                ):
+                    raise
+                delay = cause.response.headers.get("Retry-After", "5")
+                if not delay.isdecimal() or len(delay) > 2 or int(delay) > 30:
+                    raise
+                cause.close()
+                self._sleep(max(1, int(delay)), video_id)
         if not isinstance(value, dict):
             raise ExtractorError("Respons API IDLIX tidak didukung.", expected=True)
         path = urlsplit(endpoint).path
         playback_verification = value.get("verification") and (
             path.startswith("/api/watch/play-info/") or path == "/api/watch/session/claim"
         )
-        if value.get("error") and not playback_verification:
+        if not playback_verification and (value.get("error") or status >= 400):
+            if status not in (401, 403):
+                raise ExtractorError(f"Permintaan API IDLIX gagal (HTTP {status}).", expected=True)
             raise ExtractorError(
                 "API IDLIX menolak sesi. Periksa akses akun, masa berlaku cookies, "
                 "atau buka player di browser jika situs meminta verifikasi.",

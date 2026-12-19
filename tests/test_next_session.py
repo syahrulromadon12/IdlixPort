@@ -3,7 +3,7 @@ from urllib.error import URLError
 
 import pytest
 from yt_dlp import YoutubeDL
-from yt_dlp.networking.exceptions import TransportError
+from yt_dlp.networking.exceptions import HTTPError, TransportError
 from yt_dlp.utils import ExtractorError
 
 from idlix_downloader.extractor import IdlixIE
@@ -192,13 +192,12 @@ def test_rejects_unknown_entitlement(monkeypatch):
 
 def test_api_rejection_does_not_expose_tokens(monkeypatch):
     adapter = IdlixIE(YoutubeDL({"quiet": True}))
-    monkeypatch.setattr(
-        adapter,
-        "_download_json",
-        lambda *args, **kwargs: {
-            "error": "rejected: secret-token-value",
-        },
-    )
+
+    def rejected(*args, **kwargs):
+        assert kwargs["expected_status"](401)
+        return {"error": "rejected: secret-token-value"}
+
+    monkeypatch.setattr(adapter, "_download_json", rejected)
     with pytest.raises(ExtractorError, match="API IDLIX menolak sesi") as error:
         adapter._api("https://idlix.example/api", "fixture", PAGE)
     assert "secret-token-value" not in str(error.value)
@@ -432,3 +431,53 @@ def test_series_catalog_lists_only_playable_episodes(monkeypatch):
     assert result["episodes"] == [{"season": 1, "episode": 1}, {"season": 2, "episode": 1}]
     assert result["series_url"] == url.split("?")[0]
     assert result["choices"] == []
+
+
+@pytest.mark.parametrize("status", [200, 400, 409, 422])
+def test_source_errors_do_not_expire_the_batch(monkeypatch, status):
+    from idlix_downloader.web.errors import public_error
+
+    adapter = WebIdlixIE(YoutubeDL({"quiet": True}))
+
+    def rejected(*args, **kwargs):
+        if status != 200:
+            assert kwargs["expected_status"](status)
+        return {"error": "private detail"}
+
+    monkeypatch.setattr(adapter, "_download_json", rejected)
+    with pytest.raises(ExtractorError) as error:
+        adapter._api("https://idlix.example/api/series/test", "fixture", PAGE)
+    assert public_error(error.value, has_account_session=True)["code"] == "SOURCE_UNAVAILABLE"
+    assert "private detail" not in str(error.value)
+
+
+def test_episode_retries_rate_limit_once(monkeypatch):
+    adapter = WebIdlixIE(YoutubeDL({"quiet": True}))
+    delays = []
+    response = SimpleNamespace(
+        status=429, reason="Busy", headers={"Retry-After": "3"}, close=lambda: None
+    )
+
+    def download(*args, **kwargs):
+        if not delays:
+            raise ExtractorError("Busy", cause=HTTPError(response))
+        return {"season": {}}
+
+    monkeypatch.setattr(adapter, "_download_json", download)
+    monkeypatch.setattr(adapter, "_sleep", lambda seconds, *_: delays.append(seconds))
+    assert adapter.series_catalog(PAGE, "sample", 1) == {"season": {}}
+    assert delays == [3]
+
+
+@pytest.mark.parametrize("body, delay", [({"claim": "fixture"}, "1"), (None, "90")])
+def test_rate_limit_does_not_replay_claim_or_shorten_long_wait(monkeypatch, body, delay):
+    adapter = WebIdlixIE(YoutubeDL({"quiet": True}))
+    response = SimpleNamespace(status=429, reason="Busy", headers={"Retry-After": delay})
+
+    def download(*args, **kwargs):
+        raise ExtractorError("Busy", cause=HTTPError(response))
+
+    monkeypatch.setattr(adapter, "_download_json", download)
+    monkeypatch.setattr(adapter, "_sleep", lambda *_: pytest.fail("unexpected retry"))
+    with pytest.raises(ExtractorError, match="Busy"):
+        adapter._api("https://idlix.example/api/watch/session/claim", "fixture", PAGE, body=body)

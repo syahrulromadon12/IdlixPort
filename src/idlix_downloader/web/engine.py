@@ -211,6 +211,7 @@ def _fresh_job(config, events):
         downloader.format_selector = selected
         if not ffmpeg_path():
             raise AppError("FFMPEG_MISSING")
+        events.transfer_started = True
         downloader.process_ie_result(info, download=True)
     events.phase("validating")
     videos = [path for path in output.iterdir() if path.suffix in (".mp4", ".mkv", ".webm")]

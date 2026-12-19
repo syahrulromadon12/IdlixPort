@@ -3,7 +3,15 @@
 import math
 import time
 
-PHASES = {"extracting", "waiting_source", "downloading", "merging", "validating", "subtitles"}
+PHASES = {
+    "extracting",
+    "waiting_login",
+    "waiting_source",
+    "downloading",
+    "merging",
+    "validating",
+    "subtitles",
+}
 
 
 class Events:
@@ -11,6 +19,8 @@ class Events:
         self.emit = emit
         self.clock = clock
         self.last = float("-inf")
+        self.transfer_started = False
+        self.session_expired = False
 
     def phase(self, phase):
         if phase in PHASES:
