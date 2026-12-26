@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import time
 import uuid
+from contextlib import closing
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import ProxyHandler, build_opener
@@ -59,7 +60,7 @@ def smoke(executable, root, *, wheel=False):
                 assert path and fetch(path[0][2:-1]), f"Missing web asset: {asset}"
             assert json.loads(fetch("/api/onboarding"))["status"] in {"unseen", "started"}
             database = location / "jobs.sqlite3"
-            with sqlite3.connect(database) as db:
+            with closing(sqlite3.connect(database)) as db, db:
                 assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
                 ident = uuid.uuid4().hex
                 now = time.time()
