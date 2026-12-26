@@ -55,6 +55,11 @@ def test_home_references_the_current_script_version(client):
     assert home.headers["cache-control"] == "no-store"
     assert f'src="/static/app.js?v={version}"' in home.text
     assert client.get(f"/static/app.js?v={version}").content == script.content
+    for asset in ("onboarding.js", "onboarding.css"):
+        response = client.get(f"/static/{asset}")
+        assert response.status_code == 200
+        version = sha256(response.content).hexdigest()[:16]
+        assert f'="/static/{asset}?v={version}"' in home.text
 
 
 def test_rate_limit_and_worker_health(client):
@@ -106,3 +111,48 @@ def test_download_input_rejects_missing_choice_and_operator_fields():
         DownloadRequest(inspection_id="a" * 32, policy="best", choice_id="b" * 24)
     with pytest.raises(ValidationError):
         DownloadRequest(inspection_id="a" * 32, policy="best", output="/tmp/arbitrary")
+
+
+def test_onboarding_claim_is_atomic_and_persistent(client):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from idlix_downloader.web.repository import Repository
+
+    token = client.get("/api/session").json()["csrf_token"]
+    headers = {"Origin": "http://127.0.0.1:8765", "X-CSRF-Token": token}
+    assert client.get("/api/onboarding").json()["status"] == "unseen"
+    assert client.post("/api/onboarding/start").status_code == 403
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(
+            pool.map(
+                lambda _: client.post("/api/onboarding/start", headers=headers).json(), range(2)
+            )
+        )
+    assert sum(result["show_onboarding"] for result in results) == 1
+    assert client.put("/api/onboarding", headers=headers, json={"status": "bad"}).status_code == 422
+    assert (
+        client.put("/api/onboarding", headers=headers, json={"status": "completed"}).status_code
+        == 200
+    )
+
+    reopened = Repository(client.app.state.service.repository.root)
+    assert reopened.onboarding(claim=True) == {
+        "status": "completed",
+        "version": 1,
+        "show_onboarding": False,
+    }
+
+
+def test_download_history_suppresses_first_run_guide(tmp_path):
+    from idlix_downloader.web.repository import Repository
+
+    repository = Repository(tmp_path)
+    repository.enqueue("download", {"url": "http://source.example/video.mp4"})
+    assert repository.onboarding(claim=True)["status"] == "skipped"
+    assert repository.onboarding()["show_onboarding"] is False
+    with repository.connection() as db:
+        db.execute("UPDATE app_preferences SET value='unseen' WHERE key='onboarding_status'")
+    assert repository.onboarding()["show_onboarding"] is True
+    assert repository.onboarding(claim=True)["show_onboarding"] is True
+    assert repository.onboarding(claim=True)["show_onboarding"] is False

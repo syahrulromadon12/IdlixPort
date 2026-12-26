@@ -210,6 +210,7 @@ function renderInspection(job) {
     $("inspection-status").textContent = "Pemeriksaan belum berhasil.";
     $("selection").hidden = true;
     if (job.error?.code === "VERIFICATION_REQUIRED" && job.used_browser_session === false) {
+      guideNeedsAccount();
       const connecting = sessionState?.state === "connecting";
       if (connecting) {
         $("inspection-status").textContent = "Memeriksa sesi akun untuk mencoba ulang tautan…";
@@ -420,6 +421,7 @@ async function refresh() {
   try {
     const data = await api("/api/jobs");
     connection(true); state.failures = 0;
+    updateGuideJobs(data.jobs);
     const waiting = data.jobs.find((job) => job.state === "running" && job.phase === "waiting_login");
     $("login-reminder").hidden = !waiting;
     if (waiting) {
@@ -470,6 +472,7 @@ async function bootstrap() {
     $("batch-submit").disabled = false;
     state.ready = true; state.failures = 0; connection(true); updateSourceList();
     await refresh();
+    initializeGuide();
   } catch (error) { connection(false); state.failures++; notice(errorMessage(error)); schedule(); }
   finally { state.bootstrap = false; }
 }
@@ -538,6 +541,7 @@ $("download-button").addEventListener("click", async () => {
     if (!libraryState.observed.has(result.id)) libraryState.observed.set(result.id, "queued");
     step(3); await refresh();
     setView("downloads");
+    guideDownloadStarted();
   } catch (error) { notice(errorMessage(error)); }
   finally { state.submitting = false; updateSelection(); updateSourceList(); }
 });
@@ -712,6 +716,7 @@ $("batch-form").addEventListener("submit",async(event)=>{
     step(3);
     await refresh();
     setView("downloads");
+    guideDownloadStarted();
   } catch(error) {notice(errorMessage(error));}
   finally {state.submitting=false;$("batch-submit").disabled=false;updateSourceList();}
 });

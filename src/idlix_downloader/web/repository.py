@@ -36,6 +36,10 @@ class Repository:
             db.execute("BEGIN IMMEDIATE")
             for statement in (
                 (
+                    "CREATE TABLE IF NOT EXISTS app_preferences (key TEXT PRIMARY KEY, "
+                    "value TEXT NOT NULL, updated_at REAL NOT NULL)"
+                ),
+                (
                     "CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, kind TEXT NOT NULL, "
                     "payload TEXT NOT NULL, state TEXT NOT NULL, phase TEXT, progress TEXT NOT "
                     "NULL DEFAULT '{}', result TEXT, error TEXT, cancel_requested INTEGER NOT "
@@ -91,6 +95,42 @@ class Repository:
             raise
         finally:
             db.close()
+
+    def onboarding(self, *, claim=False, outcome=None):
+        with self.connection() as db:
+            claimed = False
+            if claim:
+                claimed = (
+                    db.execute(
+                        "INSERT INTO app_preferences (key,value,updated_at) "
+                        "SELECT 'onboarding_status', "
+                        "CASE WHEN EXISTS (SELECT 1 FROM jobs WHERE kind='download') "
+                        "THEN 'skipped' ELSE 'started' END, ? "
+                        "ON CONFLICT(key) DO UPDATE SET value='started', "
+                        "updated_at=excluded.updated_at WHERE app_preferences.value='unseen'",
+                        (time.time(),),
+                    ).rowcount
+                    == 1
+                )
+            if outcome is not None:
+                db.execute(
+                    "UPDATE app_preferences SET value=?,updated_at=? "
+                    "WHERE key='onboarding_status' AND value='started'",
+                    (outcome, time.time()),
+                )
+            row = db.execute(
+                "SELECT COALESCE((SELECT value FROM app_preferences "
+                "WHERE key='onboarding_status'), "
+                "CASE WHEN EXISTS (SELECT 1 FROM jobs WHERE kind='download') "
+                "THEN 'skipped' ELSE 'unseen' END)"
+            ).fetchone()
+            return {
+                "status": row[0],
+                "version": 1,
+                "show_onboarding": (claimed and row[0] == "started")
+                if claim
+                else row[0] == "unseen",
+            }
 
     def enqueue(self, kind, payload, key=None, *, request_hash=None, inspection_id=None):
         if kind not in ("inspect", "download"):

@@ -13,6 +13,9 @@ const { command, evaluate, click, until, close, deviceMetrics, runtimeErrors } =
 try {
   await command('Page.navigate', { url: base });
   await until(() => evaluate(`document.querySelector('#connection')?.classList.contains('online')`), 'UI did not connect');
+  await until(() => evaluate(`document.querySelector('#guide-welcome').open`), 'Welcome missing');
+  await click('#guide-welcome [value="skip"]');
+  await until(() => evaluate(`!document.querySelector('#guide-welcome').open && document.activeElement.id === 'guide-open'`), 'Welcome did not close');
   assert.equal(await evaluate(`document.querySelector('#inspect-button').disabled`), true);
 
   const source='http://source.example/master.m3u8';

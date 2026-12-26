@@ -7,6 +7,8 @@
   <title>IdlixPort · Unduh dari tautan</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/onboarding.css">
+  <script src="/static/onboarding.js" defer></script>
   <script src="/static/library.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
@@ -14,7 +16,7 @@
   <a class="skip" href="#main">Langsung ke konten</a>
   <header class="topbar">
     <a class="brand" href="/" aria-label="IdlixPort beranda"><span class="brand-icon" aria-hidden="true">↙</span> Idlix<span>Port</span></a>
-    <div class="top-status"><label class="theme-control" for="theme">Tampilan<select id="theme"><option value="system">Otomatis</option><option value="dark">Gelap</option><option value="light">Terang</option></select></label><span id="connection" class="connection">Menghubungkan…</span></div>
+    <div class="top-status"><label class="theme-control" for="theme">Tampilan<select id="theme"><option value="system">Otomatis</option><option value="dark">Gelap</option><option value="light">Terang</option></select></label><button id="guide-open" class="button secondary" type="button">Panduan</button><span id="connection" class="connection">Menghubungkan…</span></div>
   </header>
   <main id="main" class="layout">
     <nav class="view-nav" aria-label="Navigasi utama">
@@ -98,5 +100,24 @@
     </section>
     <footer class="footnote">Gunakan untuk konten yang boleh kamu unduh. Tab boleh ditutup; proses tetap berjalan selama IdlixPort aktif.</footer>
   </main>
+  <dialog id="guide-welcome" class="guide-welcome" aria-labelledby="guide-welcome-title">
+    <h2 id="guide-welcome-title">Selamat datang di IdlixPort</h2>
+    <p>Ikuti panduan singkat untuk menambahkan tautan, memilih kualitas, dan menemukan hasil unduhan.</p>
+    <form method="dialog" class="guide-actions">
+      <button class="button secondary" value="skip">Lewati</button>
+      <button class="button primary" value="start">Mulai panduan</button>
+    </form>
+  </dialog>
+  <div id="guide-spotlight" class="guide-spotlight" aria-hidden="true" hidden></div>
+  <aside id="guide-card" class="guide-card" aria-labelledby="guide-title" hidden>
+    <p id="guide-step" class="muted"></p>
+    <h2 id="guide-title" tabindex="-1" aria-live="polite"></h2>
+    <p id="guide-text"></p>
+    <div class="guide-actions">
+      <button id="guide-skip" class="button secondary" type="button">Lewati</button>
+      <button id="guide-back" class="button secondary" type="button">Kembali</button>
+      <button id="guide-next" class="button primary" type="button">Lanjut</button>
+    </div>
+  </aside>
 </body>
 </html>

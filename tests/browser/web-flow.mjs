@@ -15,6 +15,9 @@ const interceptionErrors = [];
 try {
   await command('Page.navigate', { url: base });
   await until(() => evaluate(`document.querySelector('#connection')?.classList.contains('online')`), 'UI did not connect');
+  await until(() => evaluate(`document.querySelector('#guide-welcome').open`), 'Welcome missing');
+  await click('#guide-welcome [value="skip"]');
+  await until(() => evaluate(`!document.querySelector('#guide-welcome').open && document.activeElement.id === 'guide-open'`), 'Welcome did not close');
   assert.equal(await evaluate(`document.documentElement.scrollWidth <= innerWidth`), true);
   assert.equal(await evaluate(`document.querySelector('#subtitle').disabled`), true);
   await evaluate(`document.querySelector('#source-url').focus()`);

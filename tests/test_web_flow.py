@@ -316,3 +316,22 @@ def test_browser_flow_when_enabled(browser_server, viewport):
     assert opened[1] == opened[0].parent
     assert not opened[0].exists()  # Browser explicitly confirmed deleting this result.
     assert '"confirmed_delete":"passed"' in result.stdout
+
+
+@pytest.mark.skipif(
+    os.environ.get("IDLIXPORT_BROWSER_TESTS") != "1",
+    reason="Requires IDLIXPORT_BROWSER_TESTS=1, Node 22+ and Chrome",
+)
+@pytest.mark.parametrize("viewport", ["desktop", "mobile"])
+def test_onboarding_browser(browser_server, viewport):
+    import subprocess
+    from pathlib import Path
+
+    base, _ = browser_server
+    result = subprocess.run(
+        ["node", str(Path(__file__).parent / "browser/onboarding-flow.mjs"), base, viewport],
+        capture_output=True,
+        text=True,
+        timeout=45,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr

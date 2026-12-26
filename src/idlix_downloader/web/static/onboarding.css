@@ -1,0 +1,113 @@
+.guide-welcome,
+.guide-card {
+  box-sizing: border-box;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--control);
+  border-radius: var(--radius);
+  padding: 20px;
+}
+
+.guide-welcome {
+  width: min(28rem, calc(100% - 32px));
+  border-color: var(--accent);
+}
+
+.guide-welcome::backdrop {
+  background: rgb(0 0 0 / 74%);
+}
+
+.guide-spotlight {
+  position: fixed;
+  inset: 0;
+  z-index: 11;
+  pointer-events: none;
+  background: rgb(0 0 0 / 68%);
+}
+
+.guide-spotlight.has-target {
+  inset: var(--spotlight-top) auto auto var(--spotlight-left);
+  width: var(--spotlight-width);
+  height: var(--spotlight-height);
+  background: transparent;
+  border-radius: 8px;
+  outline: 2px solid var(--accent);
+  box-shadow: 0 0 0 200vmax rgb(0 0 0 / 68%);
+}
+
+.guide-card {
+  width: min(26rem, calc(100% - 36px));
+  position: fixed;
+  z-index: 12;
+  inset: var(--guide-top, auto) 18px 18px var(--guide-left, auto);
+  height: fit-content;
+  max-height: 45dvh;
+  overflow: auto;
+  border-color: var(--accent);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
+}
+
+.guide-welcome h2,
+.guide-card h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.guide-card .muted {
+  margin: 0 0 6px;
+  color: var(--accent);
+  font-size: .8rem;
+}
+
+.guide-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+body:has(.guide-card:not([hidden])) {
+  padding-bottom: min(45dvh, 18rem);
+}
+
+@media (max-width: 650px) {
+  .guide-card {
+    width: auto;
+    inset: auto 12px max(12px, env(safe-area-inset-bottom)) 12px;
+    padding: 14px;
+  }
+
+  .guide-actions .button {
+    flex: 1 0 auto;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .guide-welcome[open] {
+    animation: guide-welcome-in 320ms cubic-bezier(.2, .85, .25, 1) both;
+  }
+
+  .guide-welcome[open]::backdrop {
+    animation: guide-backdrop-in 220ms ease-out both;
+  }
+
+  .guide-actions .button:not(:disabled) {
+    transition: scale 240ms cubic-bezier(.2, 1.6, .45, 1);
+  }
+
+  .guide-actions .button:not(:disabled):active {
+    scale: .94;
+    transition-duration: 90ms;
+  }
+}
+
+@keyframes guide-welcome-in {
+  from { opacity: 0; transform: translateY(12px) scale(.97); }
+  76% { opacity: 1; transform: translateY(-2px) scale(1.005); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes guide-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
