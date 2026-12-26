@@ -156,3 +156,34 @@ Di macOS, setelah instalasi `.[web,portable]`, klik dua kali
 `tools/launcher/IdlixPort.command` dari Finder. Launcher membuka browser setelah
 backend siap. Biarkan jendela Terminal launcher terbuka selama aplikasi dipakai.
 Dari terminal pada sistem lain, gunakan `idlixport web --open-browser`.
+
+## Paket Windows, macOS, dan Linux
+
+Workflow [Build packages](.github/workflows/packaging.yml) menyiapkan installer Windows,
+ZIP berisi aplikasi macOS, arsip Linux, serta wheel dan source distribution Python.
+Artefak dari workflow manual adalah kandidat untuk diuji sebelum dipublikasikan.
+
+| Platform | Cara membuka paket |
+| --- | --- |
+| Windows x64 / ARM64 | Jalankan installer, lalu buka **IdlixPort** dari Start Menu. |
+| macOS Intel / Apple Silicon | Ekstrak ZIP, lalu buka **IdlixPort.app**. |
+| Linux x64 / ARM64 (glibc) | Ekstrak arsip, lalu jalankan `./IdlixPort/idlixport`. |
+
+Paket native membawa Python dan FFmpeg. Launcher memakai folder data default OS yang
+sama dengan versi CLI, sehingga upgrade di mesin yang sama membaca `jobs.sqlite3`
+yang sudah ada. Selama launcher aktif, backend lokal tetap berjalan.
+
+Setelah wheel dipublikasikan ke PyPI, pengguna yang punya `uv` bisa membuka aplikasi
+dengan satu perintah yang sama pada platform dengan FFmpeg yang tersedia:
+
+```sh
+uvx --from "idlixport[web,portable]" idlixport web --open-browser
+```
+
+Untuk menjalankan source dari repo dengan `uv`:
+
+```sh
+uv run --extra web --extra portable idlixport web --open-browser
+```
+
+Lihat [panduan build dan rilis](docs/packaging.md) untuk verifikasi paket dan batas dukungan.

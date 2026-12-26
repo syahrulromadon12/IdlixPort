@@ -3,6 +3,13 @@
 import os
 import signal
 import subprocess
+import sys
+
+
+def worker_command(module, entrypoint):
+    if getattr(sys, "frozen", False):
+        return [sys.executable, entrypoint]
+    return [sys.executable, "-m", module]
 
 
 class ProcessTree:

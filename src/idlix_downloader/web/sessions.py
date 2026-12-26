@@ -3,7 +3,6 @@
 import json
 import os
 import subprocess
-import sys
 import threading
 import time
 import uuid
@@ -14,7 +13,7 @@ from ..extractor import IdlixIE
 from .browser_profiles import discover_profiles
 from .errors import AppError
 from .network import NetworkPolicy
-from .processes import ProcessTree
+from .processes import ProcessTree, worker_command
 from .session_cookies import usable
 from .worker import MAX_MESSAGE
 
@@ -181,7 +180,7 @@ class Sessions:
         return {"browser": profile.browser, "profile": str(path)}
 
     def command(self):
-        return [sys.executable, "-m", "idlix_downloader.web.browser_worker"]
+        return worker_command("idlix_downloader.web.browser_worker", "--internal-browser-worker")
 
     def _probe(self, reference):
         with self.lock:

@@ -3,7 +3,6 @@
 import json
 import os
 import queue
-import sys
 import threading
 import time
 from pathlib import Path
@@ -12,7 +11,7 @@ from .errors import AppError, safe_blocked_host
 from .events import PHASES
 from .files import Artifacts, Destinations, ensure_space
 from .locking import FileLock
-from .processes import ProcessTree
+from .processes import ProcessTree, worker_command
 from .worker import ERROR_TYPES, MAX_MESSAGE
 
 INSPECTION_TIMEOUT = 120
@@ -64,7 +63,7 @@ class Runner:
             raise
 
     def command(self, _job):
-        return [sys.executable, "-m", "idlix_downloader.web.worker"]
+        return worker_command("idlix_downloader.web.worker", "--internal-media-worker")
 
     def _loop(self, kind):
         try:
