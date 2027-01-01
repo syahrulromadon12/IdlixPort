@@ -10,46 +10,53 @@ Transfer live dibatasi 10.240 byte untuk pemeriksaan. FFmpeg mengenali H.264 128
 
 ## Instalasi cepat
 
-Gunakan Python 3.10 atau lebih baru. Jalankan dari direktori proyek:
+Ambil paket siap pakai sesuai OS di [panduan paket](#paket-windows-macos-dan-linux). Jika aset untuk OS Anda belum tersedia, jalankan dari source.
 
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e '.[portable]'
-idlixport doctor
+### Jalankan dari source
+
+1. Pasang [uv](https://docs.astral.sh/uv/getting-started/installation/).
+2. Di GitHub, pilih **Code → Download ZIP**, ekstrak, lalu buka terminal di folder yang berisi `pyproject.toml`. Jika memakai Git, jalankan `git clone https://github.com/syahrulromadon12/IdlixPort.git`, lalu `cd IdlixPort`.
+3. Jalankan perintah ini di PowerShell, Terminal macOS, atau terminal Linux.
+
+```sh
+uv run --extra web --extra portable idlixport web --open-browser
 ```
 
-Command utama adalah `idlixport`. Command lama `idlix` tetap tersedia sebagai alias kompatibilitas. Setelah memperbarui source, jalankan ulang instalasi di atas agar command `idlixport` tersedia.
+Biarkan terminal berjalan selama unduhan berlangsung. Instalasi pertama membutuhkan internet.
 
-Extra `portable` memasang binary FFmpeg melalui `imageio-ffmpeg`, sehingga tidak perlu memasang FFmpeg secara global pada platform yang menyediakan wheel. Ukuran instalasi bertambah sekitar puluhan MB. Jika FFmpeg sudah tersedia pada `PATH`, cukup `python -m pip install -e .`. Instalasi dependency membutuhkan internet.
+### Unduhan pertama
 
-Windows PowerShell menggunakan `.venv\Scripts\Activate.ps1` dan `python` sebagai pengganti `python3`. FFmpeg juga dapat dipilih melalui `--ffmpeg-location /path/ke/ffmpeg` atau direktori yang berisi binary tersebut. FFprobe opsional untuk MVP; instalasi FFmpeg lengkap berguna untuk diagnosis lanjutan.
+1. Di **Tambah film**, tempel tautan halaman film dari `https://z4.idlixku.com`, lalu pilih **Periksa tautan**.
+2. Pilih kualitas dan lokasi hasil, lalu klik **Unduh film**.
+3. Saat selesai, pilih **Lihat hasil** atau buka **Riwayat**. Folder hasil bawaan adalah `IdlixPort` di dalam folder unduhan sistem.
 
-## Penggunaan
+Lihat [panduan penggunaan web](docs/web-usage.md) untuk akun, batch, dan subtitle.
+
+## Penggunaan CLI
 
 Periksa format sebelum mengunduh:
 
 ```bash
-idlixport info 'https://z2.idlixku.com/movie/the-last-10-years-2022'
+idlixport info 'https://z4.idlixku.com/movie/the-last-10-years-2022'
 ```
 
 Unduh dengan batas maksimum 1080p:
 
 ```bash
-idlixport download 'https://z2.idlixku.com/movie/the-last-10-years-2022'
+idlixport download 'https://z4.idlixku.com/movie/the-last-10-years-2022'
 ```
 
 Pilih resolusi tertinggi yang tersedia pada server terpilih, termasuk di atas 1080p jika tersedia:
 
 ```bash
-idlixport download 'https://z2.idlixku.com/movie/the-last-10-years-2022' --quality best
+idlixport download 'https://z4.idlixku.com/movie/the-last-10-years-2022' --quality best
 ```
 
 Jika sudah login di Safari, jalankan sendiri opsi berikut untuk menggunakan sesi akun lokal:
 
 ```bash
-idlixport info 'https://z2.idlixku.com/movie/the-last-10-years-2022' --cookies-from-browser safari
-idlixport download 'https://z2.idlixku.com/movie/the-last-10-years-2022' \
+idlixport info 'https://z4.idlixku.com/movie/the-last-10-years-2022' --cookies-from-browser safari
+idlixport download 'https://z4.idlixku.com/movie/the-last-10-years-2022' \
   --cookies-from-browser safari --quality best --subtitles
 ```
 
@@ -63,9 +70,9 @@ Buat `films.txt` berisi satu URL film per baris. Ganti slug contoh berikut denga
 
 ```text
 # Film yang ingin diunduh
-https://z2.idlixku.com/movie/slug-film-pertama
-https://z2.idlixku.com/movie/slug-film-kedua
-https://z2.idlixku.com/movie/slug-film-ketiga
+https://z4.idlixku.com/movie/slug-film-pertama
+https://z4.idlixku.com/movie/slug-film-kedua
+https://z4.idlixku.com/movie/slug-film-ketiga
 ```
 
 Jalankan batch menggunakan sesi browser yang sudah login:
@@ -132,7 +139,7 @@ Jalankan kembali perintah yang sama untuk melanjutkan unduhan yang terputus. Res
 Jika muncul `zsh: command not found: --cookies-from-browser`, periksa akhir baris sebelumnya. Karakter `\` harus menjadi karakter terakhir, tanpa spasi setelahnya. Gunakan perintah satu baris untuk menghindari masalah salin-tempel:
 
 ```bash
-idlixport download 'https://z2.idlixku.com/movie/500-days-of-summer-2009' --cookies-from-browser safari --quality best --subtitles
+idlixport download 'https://z4.idlixku.com/movie/500-days-of-summer-2009' --cookies-from-browser safari --quality best --subtitles
 ```
 
 ## Pengembangan dan pemeriksaan
@@ -159,31 +166,27 @@ Dari terminal pada sistem lain, gunakan `idlixport web --open-browser`.
 
 ## Paket Windows, macOS, dan Linux
 
-Workflow [Build packages](.github/workflows/packaging.yml) menyiapkan installer Windows,
-ZIP berisi aplikasi macOS, arsip Linux, serta wheel dan source distribution Python.
-Artefak dari workflow manual adalah kandidat untuk diuji sebelum dipublikasikan.
+Buka [GitHub Releases](https://github.com/syahrulromadon12/IdlixPort/releases), pilih rilis, lalu buka **Assets**. Cari file sesuai OS dan arsitektur di bawah. Jika paketnya belum tersedia, ikuti [langkah dari source](#jalankan-dari-source).
 
-| Platform | Cara membuka paket |
-| --- | --- |
-| Windows x64 / ARM64 | Jalankan installer, lalu buka **IdlixPort** dari Start Menu. |
-| macOS Intel / Apple Silicon | Ekstrak ZIP, lalu buka **IdlixPort.app**. |
-| Linux x64 / ARM64 (glibc) | Ekstrak arsip, lalu jalankan `./IdlixPort/idlixport`. |
+| OS | Cek arsitektur | File di Assets |
+| --- | --- | --- |
+| Windows | **Settings → System → About → System type** | `IdlixPort-*-windows-x64-setup.exe` atau `IdlixPort-*-windows-arm64-setup.exe` |
+| macOS | **Apple menu → About This Mac**. Intel memakai `x64`, Apple Silicon memakai `arm64`. | `IdlixPort-*-macos-x64.zip` atau `IdlixPort-*-macos-arm64.zip` |
+| Linux (glibc) | Jalankan `uname -m`. `x86_64` memakai `x64`, `aarch64` memakai `arm64`. | `IdlixPort-*-linux-x64.tar.gz` atau `IdlixPort-*-linux-arm64.tar.gz` |
 
-Paket native membawa Python dan FFmpeg. Launcher memakai folder data default OS yang
-sama dengan versi CLI, sehingga upgrade di mesin yang sama membaca `jobs.sqlite3`
-yang sudah ada. Selama launcher aktif, backend lokal tetap berjalan.
+Tanda `*` mewakili nomor versi.
+
+- **Windows** — klik dua kali file `-setup.exe`, ikuti langkah installer, lalu buka **IdlixPort** dari Start Menu.
+- **macOS** — klik dua kali ZIP di Finder, pindahkan **IdlixPort.app** ke **Applications**, lalu buka aplikasinya.
+- **Linux** — ekstrak arsip, buka terminal di folder yang berisi direktori `IdlixPort`, lalu jalankan `./IdlixPort/idlixport`.
+
+Paket ini sudah membawa Python dan FFmpeg. Launcher membuka aplikasi di browser. Jika tab tidak terbuka otomatis, buka [http://127.0.0.1:8765/](http://127.0.0.1:8765/). Biarkan launcher berjalan selama unduhan berlangsung.
 
 Setelah wheel dipublikasikan ke PyPI, pengguna yang punya `uv` bisa membuka aplikasi
 dengan satu perintah yang sama pada platform dengan FFmpeg yang tersedia:
 
 ```sh
 uvx --from "idlixport[web,portable]" idlixport web --open-browser
-```
-
-Untuk menjalankan source dari repo dengan `uv`:
-
-```sh
-uv run --extra web --extra portable idlixport web --open-browser
 ```
 
 Lihat [panduan build dan rilis](docs/packaging.md) untuk verifikasi paket dan batas dukungan.
