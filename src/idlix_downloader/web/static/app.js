@@ -14,7 +14,7 @@ const state = {
   folder: safeStore.get("idlixport.folder") || "downloads",
 };
 const active = (job) => ["queued", "running", "cancelling", "pausing"].includes(job.state);
-const phases = { extracting: "Memeriksa sumber", waiting_source: "Menunggu sumber", downloading: "Mengunduh", merging: "Menggabungkan video dan audio", validating: "Memeriksa hasil", subtitles: "Menyiapkan subtitle" };
+const phases = { extracting: "Memeriksa sumber", waiting_login: "Menunggu login IDLIX", waiting_source: "Menunggu sumber", downloading: "Mengunduh", merging: "Menggabungkan video dan audio", validating: "Memeriksa hasil", subtitles: "Menyiapkan subtitle" };
 const statuses = { paused: "Dijeda", pausing: "Menjeda…", partial: "Belum lengkap", queued: "Antre", completed: "Selesai", failed: "Gagal", cancelled: "Dibatalkan", interrupted: "Terhenti", cancelling: "Menghentikan" };
 function bytes(number) {
   if (!Number.isFinite(number)) return "Ukuran belum diketahui";
@@ -210,6 +210,7 @@ function renderInspection(job) {
     $("inspection-status").textContent = "Pemeriksaan belum berhasil.";
     $("selection").hidden = true;
     if (job.error?.code === "VERIFICATION_REQUIRED" && job.used_browser_session === false) {
+      guideNeedsAccount();
       const connecting = sessionState?.state === "connecting";
       if (connecting) {
         $("inspection-status").textContent = "Memeriksa sesi akun untuk mencoba ulang tautan…";
@@ -420,6 +421,14 @@ async function refresh() {
   try {
     const data = await api("/api/jobs");
     connection(true); state.failures = 0;
+    updateGuideJobs(data.jobs);
+    const waiting = data.jobs.find((job) => job.state === "running" && job.phase === "waiting_login");
+    $("login-reminder").hidden = !waiting;
+    if (waiting) {
+      const limit = waiting.kind === "download" ? "10 menit" : "45 detik";
+      const message = `Muat ulang IDLIX di profil browser yang terhubung. Jika diminta, login lagi. IdlixPort menunggu hingga ${limit} dan otomatis melanjutkan saat sesi baru terbaca.`;
+      if ($("login-reminder").textContent !== message) $("login-reminder").textContent = message;
+    }
     observeCompletions(data.jobs);
     await loadLibrary("downloads", true);
     updateSelection();
@@ -463,6 +472,7 @@ async function bootstrap() {
     $("batch-submit").disabled = false;
     state.ready = true; state.failures = 0; connection(true); updateSourceList();
     await refresh();
+    initializeGuide();
   } catch (error) { connection(false); state.failures++; notice(errorMessage(error)); schedule(); }
   finally { state.bootstrap = false; }
 }
@@ -531,6 +541,7 @@ $("download-button").addEventListener("click", async () => {
     if (!libraryState.observed.has(result.id)) libraryState.observed.set(result.id, "queued");
     step(3); await refresh();
     setView("downloads");
+    guideDownloadStarted();
   } catch (error) { notice(errorMessage(error)); }
   finally { state.submitting = false; updateSelection(); updateSourceList(); }
 });
@@ -577,8 +588,8 @@ function updateSessionConnect() {
   const url = sessionSourceUrl();
   const consent = $("session-consent").checked;
   const profiles = sessionState.profiles.length;
-  $("session-connect").disabled = sessionActionBusy || !profiles || !url || !consent;
-  const message = !profiles ? "" : !url ? "Tempel tautan IDLIX sebelum menyambungkan akun."
+  $("session-connect").disabled = sessionActionBusy || !profiles;
+  const message = !profiles ? "" : !url ? "Tempel tautan film atau serial IDLIX di kolom bawah, lalu klik Sambungkan akun."
     : !consent ? "Centang izin membaca cookies untuk menyambungkan akun." : "";
   if ($("session-status").textContent !== message) $("session-status").textContent = message;
 }
@@ -668,7 +679,18 @@ async function sessionAction(operation) {
   }
 }
 $("session-consent").addEventListener("change", updateSessionConnect);
-$("session-connect").addEventListener("click", () => sessionAction("connect"));
+$("session-connect").addEventListener("click", () => {
+  if (!sessionSourceUrl()) {
+    $("source-url").focus();
+    $("source-url").reportValidity();
+    return;
+  }
+  if (!$("session-consent").checked) {
+    $("session-consent").focus();
+    return;
+  }
+  sessionAction("connect");
+});
 $("session-retry").addEventListener("click", () => sessionAction("retry"));
 $("session-disconnect").addEventListener("click", () => sessionAction("disconnect"));
 window.addEventListener("focus", () => sessionRefresh(true));
@@ -694,6 +716,7 @@ $("batch-form").addEventListener("submit",async(event)=>{
     step(3);
     await refresh();
     setView("downloads");
+    guideDownloadStarted();
   } catch(error) {notice(errorMessage(error));}
   finally {state.submitting=false;$("batch-submit").disabled=false;updateSourceList();}
 });

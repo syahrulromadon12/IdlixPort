@@ -22,6 +22,10 @@ class EmptyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class OnboardingOutcome(EmptyRequest):
+    status: Literal["completed", "skipped"]
+
+
 def install_routes(app):
     app.mount("/static", StaticFiles(directory=STATIC, follow_symlink=False), name="static")
 
@@ -34,6 +38,9 @@ def install_routes(app):
         page = page.replace(
             'src="/static/library.js"', f'src="/static/library.js?v={library_version}"'
         ).replace('href="/static/app.css"', f'href="/static/app.css?v={style_version}"')
+        for asset in ("onboarding.js", "onboarding.css"):
+            version = sha256((STATIC / asset).read_bytes()).hexdigest()[:16]
+            page = page.replace(f'="/static/{asset}"', f'="/static/{asset}?v={version}"')
         return HTMLResponse(
             page.replace('src="/static/app.js"', f'src="/static/app.js?v={script_version}"'),
             headers={
@@ -46,6 +53,18 @@ def install_routes(app):
                 ),
             },
         )
+
+    @app.get("/api/onboarding")
+    def onboarding(request: Request):
+        return request.app.state.service.repository.onboarding()
+
+    @app.post("/api/onboarding/start")
+    def start_onboarding(request: Request):
+        return request.app.state.service.repository.onboarding(claim=True)
+
+    @app.put("/api/onboarding")
+    def finish_onboarding(body: OnboardingOutcome, request: Request):
+        return request.app.state.service.repository.onboarding(outcome=body.status)
 
     @app.get("/api/browser-session")
     def browser_session(request: Request):

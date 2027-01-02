@@ -3,7 +3,6 @@
 import json
 import os
 import subprocess
-import sys
 import threading
 import time
 import uuid
@@ -14,7 +13,7 @@ from ..extractor import IdlixIE
 from .browser_profiles import discover_profiles
 from .errors import AppError
 from .network import NetworkPolicy
-from .processes import ProcessTree
+from .processes import ProcessTree, worker_command
 from .session_cookies import usable
 from .worker import MAX_MESSAGE
 
@@ -162,8 +161,26 @@ class Sessions:
                 raise AppError("SESSION_EXPIRED")
             return [dict(value) for value in values]
 
+    def worker_credentials(self, reference):
+        with self.lock:
+            if not self.accepts(reference):
+                raise AppError("SESSION_EXPIRED")
+            profile = self.profiles[self.selected]
+            if profile.fingerprint(urlsplit(self.url).hostname) != self.fingerprint:
+                context = self._browser_config(profile)
+            else:
+                context = {"cookies": self.credentials(reference)}
+            if any(cookie["name"] == "refresh_token" for cookie in usable(self.cookies)):
+                context["renew_profile_id"] = profile.id
+            return context
+
+    @staticmethod
+    def _browser_config(profile):
+        path = profile.cookie_file if profile.browser == "safari" else profile.path
+        return {"browser": profile.browser, "profile": str(path)}
+
     def command(self):
-        return [sys.executable, "-m", "idlix_downloader.web.browser_worker"]
+        return worker_command("idlix_downloader.web.browser_worker", "--internal-browser-worker")
 
     def _probe(self, reference):
         with self.lock:
@@ -183,12 +200,7 @@ class Sessions:
                 "cookies": self.cookies,
             }
             if reload_cookies:
-                config.update(
-                    browser=profile.browser,
-                    profile=str(
-                        profile.cookie_file if profile.browser == "safari" else profile.path
-                    ),
-                )
+                config.update(self._browser_config(profile))
             tree = ProcessTree(self.command())
             self.tree = tree
             timeout = max(0.1, self.deadline - time.monotonic())

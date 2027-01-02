@@ -14,11 +14,23 @@ from .files import ensure_space
 from .locking import FileLock
 
 MAX_MESSAGE = 65536
-ERROR_TYPES = frozenset({
-    "AssertionError", "DownloadError", "FileNotFoundError", "HTTPError",
-    "IncompleteRead", "IndexError", "KeyError", "OSError", "RequestError",
-    "RuntimeError", "TimeoutError", "TypeError", "ValueError",
-})
+ERROR_TYPES = frozenset(
+    {
+        "AssertionError",
+        "DownloadError",
+        "FileNotFoundError",
+        "HTTPError",
+        "IncompleteRead",
+        "IndexError",
+        "KeyError",
+        "OSError",
+        "RequestError",
+        "RuntimeError",
+        "TimeoutError",
+        "TypeError",
+        "ValueError",
+    }
+)
 
 
 def emit(data):
@@ -33,6 +45,34 @@ def monitor_parent(parent):
         if os.getppid() != parent:
             os.killpg(os.getpgrp(), signal.SIGKILL)
         time.sleep(0.25)
+
+
+def run_with_session(config, events):
+    if not config.get("require_account"):
+        return run_job(config, events)
+
+    from .browser_worker import read_cookies, wait_for_login
+    from .session_cookies import usable
+
+    config["cookies"] = read_cookies(config)
+    if not config.get("renew_profile_id") or config.get("reuse_video"):
+        return run_job(config, events)
+
+    names = {cookie["name"] for cookie in usable(config["cookies"])}
+    if "refresh_token" not in names:
+        return run_job(config, events)
+    if "access_token" in names:
+        try:
+            return run_job(config, events)
+        except Exception as error:
+            if events.transfer_started:
+                raise
+            if public_error(error, has_account_session=True)["code"] != "SESSION_EXPIRED":
+                raise
+
+    wait_for_login(config, events)
+    events.session_expired = False
+    return run_job(config, events)
 
 
 def main():
@@ -63,18 +103,20 @@ def main():
                 ensure_space(config["output"])
             emit(event)
 
-        result = run_job(config, Events(checked_emit))
+        result = run_with_session(config, Events(checked_emit))
         emit({"type": "result", "result": result})
         return 0
     except Exception as error:
         failure = public_error(error, has_account_session=has_account_session)
         error_type = type(error).__name__
-        emit({
-            "type": "error",
-            "code": failure["code"],
-            "blocked_host": failure.get("blocked_host"),
-            "exception_type": error_type if error_type in ERROR_TYPES else "UnknownError",
-        })
+        emit(
+            {
+                "type": "error",
+                "code": failure["code"],
+                "blocked_host": failure.get("blocked_host"),
+                "exception_type": error_type if error_type in ERROR_TYPES else "UnknownError",
+            }
+        )
         return 1
     finally:
         if lock:

@@ -57,10 +57,7 @@ def media_downloader(config, output, events):
         writesubtitles=False,
         retries=5,
         fragment_retries=5,
-        retry_sleep_functions={
-            kind: lambda n: 2 ** min(3, n)
-            for kind in ("http", "fragment")
-        },
+        retry_sleep_functions={kind: lambda n: 2 ** min(3, n) for kind in ("http", "fragment")},
         skip_unavailable_fragments=False,
         extractor_retries=0,
         fixup="never",
@@ -200,7 +197,11 @@ def _fresh_job(config, events):
 
         resume_paused = payload.get("resume_paused", False)
         resumed = prepare_resume(
-            downloader, formats, effective, output, config.get("resume_from"),
+            downloader,
+            formats,
+            effective,
+            output,
+            config.get("resume_from"),
             in_place=resume_paused,
         )
         if resume_paused and not resumed:
@@ -210,6 +211,7 @@ def _fresh_job(config, events):
         downloader.format_selector = selected
         if not ffmpeg_path():
             raise AppError("FFMPEG_MISSING")
+        events.transfer_started = True
         downloader.process_ie_result(info, download=True)
     events.phase("validating")
     videos = [path for path in output.iterdir() if path.suffix in (".mp4", ".mkv", ".webm")]
@@ -322,7 +324,7 @@ def run_job(config, events):
             if identity(info) != config["source_identity"]:
                 raise AppError("SUBTITLE_UNAVAILABLE")
     except Exception as failure:
-        error = public_error(
-            failure, has_account_session=bool(config.get("require_account"))
-        )["code"]
+        error = public_error(failure, has_account_session=bool(config.get("require_account")))[
+            "code"
+        ]
     return finalize(config, events, video, effective, info, source_error=error)

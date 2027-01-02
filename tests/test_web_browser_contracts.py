@@ -274,3 +274,77 @@ def test_exact_cdn_rules_only_allow_the_configured_host(host):
     for other in ["evil." + host, host + ".attacker.example", "g999.akademivo.website"]:
         with pytest.raises(OSError, match="NETWORK_BLOCKED"):
             policy.validate("https://" + other + "/media.m3u8")
+
+
+@pytest.mark.parametrize("expired_at_start", [True, False])
+def test_queued_episode_waits_for_new_browser_session(monkeypatch, tmp_path, expired_at_start):
+    from idlix_downloader.web import browser_worker, worker
+    from idlix_downloader.web.errors import AppError
+    from idlix_downloader.web.events import Events
+
+    profile = Profile("safari", tmp_path, tmp_path / "Cookies.binarycookies")
+    profile.cookie_file.write_text("before")
+    monkeypatch.setattr(browser_worker, "discover_profiles", lambda: {profile.id: profile})
+    refresh = dict(name="refresh_token", value="fixture-refresh", expires=None)
+    old = dict(name="access_token", value="old", expires=1 if expired_at_start else None)
+    fresh = dict(name="access_token", value="new", expires=None)
+    config = dict(
+        kind="download",
+        require_account=True,
+        renew_profile_id=profile.id,
+        cookies=[refresh, old],
+        payload={"url": "https://z4.idlixku.com/series/sample/season/1/episode/2"},
+    )
+    attempts = []
+    messages = []
+
+    def download(config, events):
+        attempts.append(config["cookies"][-1]["value"])
+        if attempts[-1] == "old":
+            events.session_expired = True
+            raise AppError("SESSION_EXPIRED")
+        assert not events.session_expired
+        return "completed"
+
+    def read(source):
+        if "browser" not in source:
+            return source["cookies"]
+        assert source["profile"] == str(profile.cookie_file)
+        return [refresh, fresh if profile.cookie_file.read_text() == "after" else old]
+
+    def refresh_browser(seconds):
+        assert seconds == 5
+        assert profile.cookie_file.read_text() == "before"
+        profile.cookie_file.write_text("after")
+
+    monkeypatch.setattr(browser_worker, "read_cookies", read)
+    monkeypatch.setattr(
+        browser_worker, "time", SimpleNamespace(monotonic=lambda: 0, sleep=refresh_browser)
+    )
+    monkeypatch.setattr(worker, "run_job", download)
+    assert worker.run_with_session(config, Events(messages.append)) == "completed"
+    assert attempts == (["new"] if expired_at_start else ["old", "new"])
+    assert messages == [{"type": "progress", "phase": "waiting_login"}]
+
+
+def test_login_timeout_leaves_session_available_for_queue(monkeypatch, tmp_path):
+    from idlix_downloader.web import browser_worker
+    from idlix_downloader.web.errors import AppError
+    from idlix_downloader.web.events import Events
+
+    profile = Profile("safari", tmp_path, tmp_path / "Cookies.binarycookies")
+    monkeypatch.setattr(browser_worker, "discover_profiles", lambda: {profile.id: profile})
+    clock = Mock()
+    clock.monotonic.side_effect = [0, 1, 600]
+    monkeypatch.setattr(browser_worker, "time", clock)
+    cookies = [dict(name="refresh_token", value="fixture", expires=None)]
+    monkeypatch.setattr(browser_worker, "read_cookies", lambda source: cookies)
+    config = dict(
+        kind="download",
+        renew_profile_id=profile.id,
+        cookies=cookies,
+        payload={"url": "https://z4.idlixku.com/movie/sample"},
+    )
+    with pytest.raises(AppError, match="SESSION_TIMEOUT"):
+        browser_worker.wait_for_login(config, Events(Mock()))
+    clock.sleep.assert_called_once_with(5)

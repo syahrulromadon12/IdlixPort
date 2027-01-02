@@ -1,6 +1,7 @@
 """Kebijakan download; pengambilan media diserahkan ke yt-dlp."""
 
 import shutil
+import sys
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -81,6 +82,11 @@ def ffmpeg_path(location=None):
         if path.is_dir():
             return shutil.which("ffmpeg", path=str(path))
         return shutil.which(str(path))
+    if getattr(sys, "frozen", False):
+        name = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
+        bundled = Path(sys._MEIPASS) / "ffmpeg" / name
+        if bundled.is_file():
+            return str(bundled)
     binary = shutil.which("ffmpeg")
     if binary:
         return binary

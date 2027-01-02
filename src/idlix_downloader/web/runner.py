@@ -3,7 +3,6 @@
 import json
 import os
 import queue
-import sys
 import threading
 import time
 from pathlib import Path
@@ -12,7 +11,7 @@ from .errors import AppError, safe_blocked_host
 from .events import PHASES
 from .files import Artifacts, Destinations, ensure_space
 from .locking import FileLock
-from .processes import ProcessTree
+from .processes import ProcessTree, worker_command
 from .worker import ERROR_TYPES, MAX_MESSAGE
 
 INSPECTION_TIMEOUT = 120
@@ -64,7 +63,7 @@ class Runner:
             raise
 
     def command(self, _job):
-        return [sys.executable, "-m", "idlix_downloader.web.worker"]
+        return worker_command("idlix_downloader.web.worker", "--internal-media-worker")
 
     def _loop(self, kind):
         try:
@@ -151,7 +150,7 @@ class Runner:
             if reference:
                 if self.sessions is None:
                     raise AppError("SESSION_EXPIRED")
-                config["cookies"] = self.sessions.credentials(reference)
+                config.update(self.sessions.worker_credentials(reference))
                 config["require_account"] = True
             if job["payload"].get("retry_of"):
                 previous = self.repository.get(job["payload"]["retry_of"])
@@ -192,8 +191,10 @@ class Runner:
             while True:
                 current = self.repository.get(job["id"])
                 if (
-                    self.stopped.is_set() or current["cancel_requested"]
-                    or current["state"] == "pausing" or overflow.is_set()
+                    self.stopped.is_set()
+                    or current["cancel_requested"]
+                    or current["state"] == "pausing"
+                    or overflow.is_set()
                 ):
                     raise AppError("WORKER_FAILED")
                 if time.monotonic() - started > (
